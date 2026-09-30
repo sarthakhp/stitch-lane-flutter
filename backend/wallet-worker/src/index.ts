@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { verifyFirebaseIdToken } from './verifyToken';
 import { readBalance, deductFromWallet, WalletEmptyError } from './firestore';
+import { handleStream } from './stream';
 import { costMinorForChat, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
 
 function json(body: unknown, status = 200): Response {
@@ -136,18 +137,33 @@ async function handleSttBatch(req: Request, env: Env, uid: string): Promise<Resp
     audioBase64: string;
     mimeType: string;
     audioDurationMs: number;
+    model?: string;
+    languageCode?: string;
+    mode?: string;
   };
+  // Duration is client-reported (see comment above); reject nonsense so a
+  // tampered client can't send 0/negative to get free transcription.
+  if (!Number.isFinite(body.audioDurationMs) || body.audioDurationMs <= 0) {
+    return json({ error: 'BAD_REQUEST', detail: 'audioDurationMs required' }, 400);
+  }
+  const model = body.model ?? 'saaras:v3';
 
   const preflightBalance = await readBalance(env, uid);
   if (preflightBalance <= 0) return walletEmptyResponse(preflightBalance);
 
+  // Sarvam's speech-to-text only accepts multipart/form-data uploads.
+  const audioBytes = Uint8Array.from(atob(body.audioBase64), (c) => c.charCodeAt(0));
+  const form = new FormData();
+  form.append('file', new Blob([audioBytes], { type: body.mimeType }), 'audio');
+  form.append('model', model);
+  form.append('language_code', body.languageCode ?? 'gu-IN');
+  form.append('mode', body.mode ?? 'codemix');
+  form.append('with_timestamps', 'false');
+
   const sarvamRes = await fetch('https://api.sarvam.ai/speech-to-text', {
     method: 'POST',
-    headers: {
-      'api-subscription-key': env.SARVAM_API_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ audio: body.audioBase64, mime_type: body.mimeType }),
+    headers: { 'api-subscription-key': env.SARVAM_API_KEY },
+    body: form,
   });
   if (!sarvamRes.ok) {
     return json({ error: 'PROVIDER_ERROR', detail: await sarvamRes.text() }, 502);
@@ -160,7 +176,7 @@ async function handleSttBatch(req: Request, env: Env, uid: string): Promise<Resp
       env,
       uid,
       costMinor,
-      ledger: { provider: 'sarvam', model: 'saaras:v3', kind: 'stt', costMinor },
+      ledger: { provider: 'sarvam', model, kind: 'stt', costMinor },
     });
     return json({ result, balanceMinor });
   } catch (e) {
@@ -170,12 +186,13 @@ async function handleSttBatch(req: Request, env: Env, uid: string): Promise<Resp
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
 
     if (url.pathname === '/health') return json({ ok: true });
 
-    if (req.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
+    const isStream = url.pathname === '/stt-stream' || url.pathname === '/tts-stream';
+    if (!isStream && req.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
 
     let uid: string;
     try {
@@ -192,6 +209,10 @@ export default {
           return await handleExtract(req, env, uid);
         case '/stt-batch':
           return await handleSttBatch(req, env, uid);
+        case '/stt-stream':
+          return await handleStream(req, env, uid, 'stt', ctx);
+        case '/tts-stream':
+          return await handleStream(req, env, uid, 'tts', ctx);
         default:
           return json({ error: 'NOT_FOUND' }, 404);
       }

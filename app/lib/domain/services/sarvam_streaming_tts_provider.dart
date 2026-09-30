@@ -2,17 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../utils/app_logger.dart';
 import 'ai_gateway/ai_gateway.dart';
 import 'ai_gateway/usage_event.dart';
+import 'ai_gateway/wallet_worker_client.dart';
 import 'streaming_tts_provider.dart';
 
 class SarvamStreamingTtsProvider implements StreamingTtsProvider {
-  static const String _baseWsUrl = 'wss://api.sarvam.ai/text-to-speech/ws';
 
   WebSocketChannel? _channel;
   final _audioController = StreamController<TtsAudioChunk>.broadcast();
@@ -37,23 +36,18 @@ class SarvamStreamingTtsProvider implements StreamingTtsProvider {
 
   @override
   Future<void> connect({TtsConfig config = const TtsConfig()}) async {
-    final apiKey = dotenv.env['SARVAM_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty) {
-      throw Exception('SARVAM_API_KEY not found in .env file');
-    }
-
-    final uri = Uri.parse(
-      '$_baseWsUrl'
-      '?model=${config.model}'
-      '&send_completion_event=true',
-    );
+    final target = await WalletWorkerClient.instance.streamTarget('/tts-stream', {
+      'model': config.model,
+      'send_completion_event': 'true',
+    });
+    final uri = target.uri;
 
     AppLogger.info('Sarvam TTS: connecting to $uri');
 
     try {
       _channel = IOWebSocketChannel.connect(
         uri,
-        headers: {'Api-Subscription-Key': apiKey},
+        headers: target.headers,
       );
 
       await _channel!.ready;

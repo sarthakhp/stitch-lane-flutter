@@ -29,12 +29,10 @@ function currentMonthKey(): string {
  * same user can never both succeed past a balance that only covers one of
  * them.
  *
- * Throws `WalletEmptyError` (no deduction happens) if funds are
- * insufficient — callers must not have already made the paid provider call
- * before calling this... except this project's actual flow calls the
- * provider first to get the real cost, then deducts; the pre-flight check
- * in `index.ts` (`ensureFunds`) is what prevents calling the provider at
- * all when the wallet is already empty.
+ * Never refuses: callers deduct after the paid provider call, so the charge
+ * is clamped to the remaining balance (ledger keeps both `costMinor` and
+ * `chargedMinor`). The pre-flight `readBalance` check in `index.ts` is what
+ * stops the next call once the balance reaches zero.
  */
 export async function deductFromWallet(opts: {
   env: { FIREBASE_PROJECT_ID: string; FIREBASE_SERVICE_ACCOUNT_JSON: string };
@@ -79,14 +77,12 @@ export async function deductFromWallet(opts: {
   }
   // 404 (no doc yet) also falls through with the fresh-month default above.
 
-  if (balanceMinor - costMinor < 0) {
-    // Roll back the transaction we opened — Firestore auto-expires unused
-    // transactions, but there's no reason to hold one open.
-    await fetch(`${base}:rollback`, { method: 'POST', headers, body: JSON.stringify({ transaction }) }).catch(() => {});
-    throw new WalletEmptyError(balanceMinor);
-  }
-
-  const newBalance = balanceMinor - costMinor;
+  // Every caller has already made the paid provider call, so refusing here
+  // would leave the balance untouched and let a tiny leftover balance buy
+  // unlimited calls (each one passes the `> 0` pre-flight). Charge what's
+  // left instead; the pre-flight check then blocks the next call.
+  const chargedMinor = Math.min(costMinor, Math.max(balanceMinor, 0));
+  const newBalance = balanceMinor - chargedMinor;
   const ledgerId = crypto.randomUUID();
   const nowIso = new Date().toISOString();
 
@@ -114,6 +110,7 @@ export async function deductFromWallet(opts: {
               model: { stringValue: ledger.model },
               kind: { stringValue: ledger.kind },
               costMinor: { integerValue: String(ledger.costMinor) },
+              chargedMinor: { integerValue: String(chargedMinor) },
               occurredAt: { timestampValue: nowIso },
             },
           },

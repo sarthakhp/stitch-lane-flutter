@@ -2,17 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../utils/app_logger.dart';
 import 'ai_gateway/ai_gateway.dart';
 import 'ai_gateway/usage_event.dart';
+import 'ai_gateway/wallet_worker_client.dart';
 import 'streaming_stt_provider.dart';
 
 class SarvamStreamingSttProvider implements StreamingSttProvider {
-  static const String _baseWsUrl = 'wss://api.sarvam.ai/speech-to-text/ws';
   static const String _model = 'saaras:v3';
   static const Duration _flushTimeout = Duration(seconds: 5);
 
@@ -51,27 +50,22 @@ class SarvamStreamingSttProvider implements StreamingSttProvider {
 
   @override
   Future<void> connect() async {
-    final apiKey = dotenv.env['SARVAM_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty) {
-      throw Exception('SARVAM_API_KEY not found in .env file');
-    }
-
-    final uri = Uri.parse(
-      '$_baseWsUrl'
-      '?language-code=$languageCode'
-      '&model=$_model'
-      '&mode=$mode'
-      '&sample_rate=$sampleRate'
-      '&flush_signal=true'
-      '&vad_signals=true',
-    );
+    final target = await WalletWorkerClient.instance.streamTarget('/stt-stream', {
+      'language-code': languageCode,
+      'model': _model,
+      'mode': mode,
+      'sample_rate': '$sampleRate',
+      'flush_signal': 'true',
+      'vad_signals': 'true',
+    });
+    final uri = target.uri;
 
     AppLogger.info('Sarvam Streaming: connecting to $uri');
 
     try {
       _channel = IOWebSocketChannel.connect(
         uri,
-        headers: {'Api-Subscription-Key': apiKey},
+        headers: target.headers,
       );
 
       // Wait for the connection to be established

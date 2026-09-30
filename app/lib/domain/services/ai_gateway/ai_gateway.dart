@@ -81,22 +81,28 @@ class AiGateway {
   /// Returns the parsed [AIChatMessage] and records a [UsageEvent] locally
   /// (using the real token counts from the Worker's response) so the on-device
   /// usage dashboard stays accurate.
-  Future<({AIChatMessage message, int newBalanceMinor})> chatViaWorker({
+  Future<
+      ({
+        AIChatMessage message,
+        int newBalanceMinor,
+        ({int promptTokens, int responseTokens, int totalTokens}) usage,
+      })> chatViaWorker({
     required List<ChatMessage> messages,
     required String modelName,
     required String runId,
     required List<ToolSpec> tools,
-    required Map<String, dynamic> responseSchema,
+    Map<String, dynamic>? responseSchema,
     bool forceTextOnly = false,
+    String callerTag = UsageCallerTags.chat,
   }) async {
     checkEnabled();
 
     final contents = GeminiRestSerializer.serializeContents(messages);
     final systemInstruction = GeminiRestSerializer.serializeSystemInstruction(messages);
     final serializedTools = forceTextOnly ? null : (tools.isNotEmpty ? GeminiRestSerializer.serializeTools(tools) : null);
-    final generationConfig = GeminiRestSerializer.jsonGenerationConfig(
-      responseSchema: responseSchema,
-    );
+    final generationConfig = responseSchema == null
+        ? null
+        : GeminiRestSerializer.jsonGenerationConfig(responseSchema: responseSchema);
 
     final request = WorkerChatRequest(
       model: modelName,
@@ -113,7 +119,7 @@ class AiGateway {
 
       final usage = GeminiRestSerializer.parseUsage(workerResponse.geminiResponse);
       await recorder.recordCall(
-        callerTag: UsageCallerTags.chat,
+        callerTag: callerTag,
         runId: runId,
         provider: UsageProvider.gemini,
         model: modelName,
@@ -125,12 +131,16 @@ class AiGateway {
       );
 
       final message = GeminiRestSerializer.parseResponse(workerResponse.geminiResponse);
-      return (message: message, newBalanceMinor: workerResponse.newBalanceMinor);
+      return (
+        message: message,
+        newBalanceMinor: workerResponse.newBalanceMinor,
+        usage: usage,
+      );
     } catch (e) {
       sw.stop();
       if (e is! WalletEmptyException) {
         await recorder.recordCall(
-          callerTag: UsageCallerTags.chat,
+          callerTag: callerTag,
           runId: runId,
           provider: UsageProvider.gemini,
           model: modelName,

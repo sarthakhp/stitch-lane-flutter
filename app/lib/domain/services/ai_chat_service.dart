@@ -1,4 +1,3 @@
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:langchain/langchain.dart';
 import 'package:langchain_google/langchain_google.dart';
 import '../../backend/backend.dart';
@@ -12,37 +11,12 @@ import 'ai_chat_models.dart';
 import 'ai_executor.dart';
 
 class AiChatService {
-  ChatGoogleGenerativeAI? _model;
-  String? _currentModelName;
-  bool? _currentCanWrite;
   List<ChatExchange> _exchanges = [];
   AiTokenUsage _sessionUsage = AiTokenUsage.zero;
 
   AiTokenUsage get sessionUsage => _sessionUsage;
 
-  void _ensureModel(String modelName, {required bool canWrite}) {
-    if (_model != null && _currentModelName == modelName && _currentCanWrite == canWrite) return;
-
-    final apiKey = dotenv.env['GEMINI_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty || apiKey == 'your_gemini_api_key_here') {
-      throw Exception('GEMINI_API_KEY not found in .env file.');
-    }
-
-    _model = ChatGoogleGenerativeAI(
-      apiKey: apiKey,
-      defaultOptions: ChatGoogleGenerativeAIOptions(
-        model: modelName,
-        tools: canWrite ? aiTools : aiReadOnlyTools,
-        responseMimeType: 'application/json',
-        responseSchema: aiResponseSchema,
-      ),
-    );
-    _currentModelName = modelName;
-    _currentCanWrite = canWrite;
-  }
-
   Future<List<AiChatMessage>> loadChat({String modelName = defaultAiChatModel, bool canWrite = true}) async {
-    _ensureModel(modelName, canWrite: canWrite);
     _exchanges = await AiChatHistory.load();
 
     final savedUsage = await AiChatHistory.loadUsage();
@@ -89,7 +63,6 @@ class AiChatService {
     String modelName = defaultAiChatModel,
     bool canWrite = true,
   }) async {
-    _ensureModel(modelName, canWrite: canWrite);
 
     var systemPrompt = buildAiSystemPrompt(canWrite: canWrite);
     final historyText = AiChatHistory.buildHistoryText(_exchanges);
@@ -290,8 +263,5 @@ class AiChatService {
 
   void dispose() {
     _exchanges.clear();
-    _model = null;
-    _currentModelName = null;
-    _currentCanWrite = null;
   }
 }

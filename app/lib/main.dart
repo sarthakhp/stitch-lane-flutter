@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:workmanager/workmanager.dart';
 import 'backend/backend.dart';
 import 'domain/domain.dart';
@@ -45,9 +44,6 @@ void main() async {
   StartupTracker.instance.start();
   WidgetsFlutterBinding.ensureInitialized();
   StartupTracker.instance.mark('binding_ready');
-
-  await dotenv.load(fileName: '.env');
-  StartupTracker.instance.mark('dotenv_loaded');
 
   // Snapshot the live DB BEFORE any open/migration. If a migration corrupts
   // the file, or some other code path wipes it, the pre-launch snapshot at

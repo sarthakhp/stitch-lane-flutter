@@ -1,33 +1,14 @@
 import 'dart:convert';
 import 'dart:io' show File, SocketException;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:googleai_dart/googleai_dart.dart' hide File;
 import '../../constants/gemini_prompts.dart';
 import '../../utils/app_logger.dart';
 import 'ai_chat_config.dart';
 import 'ai_gateway/ai_gateway.dart';
 import 'ai_gateway/usage_event.dart';
+import 'ai_gateway/wallet_worker_client.dart';
 
 class GeminiService {
-  static GoogleAIClient? _client;
-
-  static GoogleAIClient _getClient() {
-    if (_client != null) return _client!;
-
-    final apiKey = dotenv.env['GEMINI_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty || apiKey == 'your_gemini_api_key_here') {
-      throw Exception(
-        'GEMINI_API_KEY not found in .env file. '
-        'Please add your API key from https://aistudio.google.com/app/apikey',
-      );
-    }
-
-    _client = GoogleAIClient(
-      config: GoogleAIConfig(authProvider: ApiKeyProvider(apiKey)),
-    );
-    return _client!;
-  }
-
   /// Pick the right MIME type for the inline audio blob. Gemini's
   /// generateContent rejects requests whose declared mimeType doesn't match
   /// the actual bytes — historically this method hardcoded audio/m4a which
@@ -73,7 +54,6 @@ class GeminiService {
       final audioBytes = await audioFile.readAsBytes();
       AppLogger.info('Audio file size: ${audioBytes.length} bytes');
 
-      final client = _getClient();
       final audioBase64 = base64Encode(audioBytes);
 
       final system = systemInstruction ?? GeminiPrompts.systemInstruction;
@@ -81,7 +61,6 @@ class GeminiService {
 
       final mimeType = _mimeForAudioPath(audioFilePath);
       final response = await _generateContentWithRecording(
-        client: client,
         modelName: modelName,
         request: GenerateContentRequest(
           systemInstruction: Content(
@@ -129,12 +108,10 @@ class GeminiService {
       AppLogger.info('Formatting transcription (${rawText.length} chars)');
       AppLogger.info('Formatting INPUT:\n$rawText');
 
-      final client = _getClient();
       final system = systemInstruction ?? GeminiPrompts.formattingSystemInstruction;
       final prompt = formattingPrompt ?? GeminiPrompts.formattingPrompt;
 
       final response = await _generateContentWithRecording(
-        client: client,
         modelName: modelName,
         request: GenerateContentRequest(
           systemInstruction: Content(
@@ -184,9 +161,7 @@ class GeminiService {
   }) async {
     modelName ??= defaultAiFormattingModel;
     try {
-      final client = _getClient();
       final response = await _generateContentWithRecording(
-        client: client,
         modelName: modelName,
         request: GenerateContentRequest(
           systemInstruction: Content(parts: [TextPart(systemInstruction)]),
@@ -244,13 +219,12 @@ class GeminiService {
     return body.trim();
   }
 
-  /// Wraps a `client.models.generateContent` call with a stopwatch and emits
+  /// Wraps a Worker `/chat` call with a stopwatch and emits
   /// a [UsageEvent] on both success and failure (then rethrows). Token counts
   /// are extracted from the `usageMetadata` field of [googleai_dart]'s
   /// `GenerateContentResponse`, normalized to nullable ints — the gateway's
   /// pricing path handles missing values.
   static Future<GenerateContentResponse> _generateContentWithRecording({
-    required GoogleAIClient client,
     required String modelName,
     required GenerateContentRequest request,
     required String callerTag,
@@ -259,10 +233,19 @@ class GeminiService {
     AiGateway.instance.checkEnabled();
     final sw = Stopwatch()..start();
     try {
-      final response = await client.models.generateContent(
-        model: modelName,
-        request: request,
+      // Routed through the wallet Worker: it holds the Gemini key and
+      // deducts the real cost server-side, so the app ships no key.
+      final body = request.toJson();
+      final workerResponse = await WalletWorkerClient.instance.chat(
+        WorkerChatRequest(
+          model: modelName,
+          contents: (body['contents'] as List).cast<Map<String, dynamic>>(),
+          systemInstruction: body['systemInstruction'] as Map<String, dynamic>?,
+          generationConfig: body['generationConfig'] as Map<String, dynamic>?,
+        ),
       );
+      final response =
+          GenerateContentResponse.fromJson(workerResponse.geminiResponse);
       sw.stop();
       final u = response.usageMetadata;
       await AiGateway.instance.recorder.recordCall(

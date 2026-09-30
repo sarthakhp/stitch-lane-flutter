@@ -37,6 +37,17 @@ class WorkerChatRequest {
       };
 }
 
+/// Non-200, non-402 response from the Worker.
+class WorkerHttpException implements Exception {
+  final String path;
+  final int statusCode;
+  final String body;
+  const WorkerHttpException(this.path, this.statusCode, this.body);
+
+  @override
+  String toString() => 'Worker $path error $statusCode: $body';
+}
+
 /// Response from the Worker /chat endpoint.
 class WorkerChatResponse {
   /// The raw Gemini generateContent response forwarded by the Worker.
@@ -70,17 +81,47 @@ class WalletWorkerClient {
   /// Sends a chat request to the Worker and returns the Gemini response +
   /// new balance. Throws [WalletEmptyException] on HTTP 402.
   Future<WorkerChatResponse> chat(WorkerChatRequest request) async {
-    final idToken = await _getIdToken();
-    final uri = Uri.parse('$_baseUrl/chat');
+    final body = await _post('/chat', request.toJson());
+    return WorkerChatResponse(
+      geminiResponse: body['result'] as Map<String, dynamic>,
+      newBalanceMinor: (body['balanceMinor'] as num?)?.toInt() ?? 0,
+    );
+  }
 
+  /// One-shot Sarvam transcription via the Worker. Returns the raw Sarvam
+  /// response (`transcript` etc.). Throws [WalletEmptyException] on 402.
+  Future<Map<String, dynamic>> sttBatch({
+    required String audioBase64,
+    required String mimeType,
+    required int audioDurationMs,
+    required String model,
+    required String languageCode,
+    required String mode,
+  }) async {
+    final body = await _post('/stt-batch', {
+      'audioBase64': audioBase64,
+      'mimeType': mimeType,
+      'audioDurationMs': audioDurationMs,
+      'model': model,
+      'languageCode': languageCode,
+      'mode': mode,
+    });
+    return body['result'] as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> _post(
+    String path,
+    Map<String, dynamic> payload,
+  ) async {
+    final idToken = await _getIdToken();
     final response = await http
         .post(
-          uri,
+          Uri.parse('$_baseUrl$path'),
           headers: {
             'Authorization': 'Bearer $idToken',
             'Content-Type': 'application/json',
           },
-          body: jsonEncode(request.toJson()),
+          body: jsonEncode(payload),
         )
         .timeout(_timeout);
 
@@ -88,15 +129,24 @@ class WalletWorkerClient {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       throw WalletEmptyException((body['balanceMinor'] as num?)?.toInt() ?? 0);
     }
-
     if (response.statusCode != 200) {
-      throw Exception('Worker /chat error ${response.statusCode}: ${response.body}');
+      throw WorkerHttpException(path, response.statusCode, response.body);
     }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
 
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return WorkerChatResponse(
-      geminiResponse: body['result'] as Map<String, dynamic>,
-      newBalanceMinor: (body['newBalanceMinor'] as num).toInt(),
+  /// WebSocket URL + auth headers for a Worker streaming relay
+  /// (`/stt-stream`, `/tts-stream`). The Worker adds the Sarvam key and
+  /// meters the session itself.
+  Future<({Uri uri, Map<String, String> headers})> streamTarget(
+    String path,
+    Map<String, String> query,
+  ) async {
+    final idToken = await _getIdToken();
+    final base = Uri.parse(_baseUrl);
+    return (
+      uri: base.replace(scheme: 'wss', path: path, queryParameters: query),
+      headers: {'Authorization': 'Bearer $idToken'},
     );
   }
 

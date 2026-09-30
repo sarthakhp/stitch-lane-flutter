@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:langchain/langchain.dart';
-import 'package:langchain_google/langchain_google.dart';
+import 'package:langchain_google/langchain_google.dart' show clearThoughtSignatureCache;
 import 'package:uuid/uuid.dart';
 
 import '../../../backend/models/customer.dart';
@@ -79,29 +78,7 @@ class OrderCreatorAgent {
     List<CreatorUtterance> conversation = const [],
     void Function(AgentLogEntry)? onLog,
   }) async {
-    final apiKey = dotenv.env['GEMINI_API_KEY'];
-    if (apiKey == null || apiKey.isEmpty || apiKey == 'your_gemini_api_key_here') {
-      const message = 'GEMINI_API_KEY missing — set it in .env to use the AI flow.';
-      onLog?.call(AgentLogEntry(kind: AgentLogKind.error, label: message));
-      return OrderCreatorAgentResult(
-        draft: draft,
-        commentary: null,
-        iterations: 0,
-        stoppedEarly: true,
-        usage: AiTokenUsage.zero,
-        errorMessage: message,
-      );
-    }
-
     final tools = OrderCreatorTools(initial: draft);
-
-    final model = ChatGoogleGenerativeAI(
-      apiKey: apiKey,
-      defaultOptions: ChatGoogleGenerativeAIOptions(
-        model: modelName,
-        tools: OrderCreatorTools.specs,
-      ),
-    );
 
     final systemPrompt = OrderCreatorPrompts.build(
       customerName: customer.name,
@@ -137,13 +114,9 @@ class OrderCreatorAgent {
     final stopwatch = Stopwatch()..start();
 
     try {
-      var result = await _invokeWithRecording(
-        model,
-        prompt: PromptValue.chat(history),
-        runId: runId,
-      );
-      totalUsage = totalUsage + _usageFrom(result);
-      var aiMessage = result.output;
+      var result = await _invoke(history, runId: runId);
+      totalUsage = totalUsage + result.usage;
+      var aiMessage = result.message;
       history.add(aiMessage);
 
       while (aiMessage.toolCalls.isNotEmpty &&
@@ -173,16 +146,13 @@ class OrderCreatorAgent {
         // On the last allowed iteration force a text-only response so we
         // can still surface a final commentary to the user.
         final forceTextOnly = !_shouldContinue(iterations, stopwatch.elapsed);
-        result = await _invokeWithRecording(
-          model,
-          prompt: PromptValue.chat(history),
+        result = await _invoke(
+          history,
           runId: runId,
-          options: forceTextOnly
-              ? const ChatGoogleGenerativeAIOptions(tools: [])
-              : null,
+          forceTextOnly: forceTextOnly,
         );
-        totalUsage = totalUsage + _usageFrom(result);
-        aiMessage = result.output;
+        totalUsage = totalUsage + result.usage;
+        aiMessage = result.message;
         history.add(aiMessage);
       }
 
@@ -235,50 +205,32 @@ class OrderCreatorAgent {
     }
   }
 
-  /// Mirror of [AiExecutor._invokeWithRecording] — stopwatch + emit a
-  /// [UsageEvent] on both success and failure, then rethrow on failure so
-  /// the surrounding try/catch in [run] continues to drive UX state.
-  Future<ChatResult> _invokeWithRecording(
-    ChatGoogleGenerativeAI model, {
-    required PromptValue prompt,
+  /// One model call through the wallet Worker (which holds the Gemini key
+  /// and bills the wallet). [AiGateway.chatViaWorker] records the local
+  /// usage event on success and failure.
+  Future<({AIChatMessage message, AiTokenUsage usage})> _invoke(
+    List<ChatMessage> history, {
     required String runId,
-    ChatGoogleGenerativeAIOptions? options,
+    bool forceTextOnly = false,
   }) async {
-    final sw = Stopwatch()..start();
-    try {
-      final result = options != null
-          ? await model
-              .invoke(prompt, options: options)
-              .timeout(_perInvokeTimeout)
-          : await model.invoke(prompt).timeout(_perInvokeTimeout);
-      sw.stop();
-      final usage = _usageFrom(result);
-      await AiGateway.instance.recorder.recordCall(
-        callerTag: UsageCallerTags.orderCreator,
-        runId: runId,
-        provider: UsageProvider.gemini,
-        model: modelName,
-        kind: UsageKind.chat,
-        inputTokens: usage.promptTokens,
-        outputTokens: usage.responseTokens,
-        totalTokens: usage.totalTokens,
-        durationMs: sw.elapsedMilliseconds,
-      );
-      return result;
-    } catch (e) {
-      sw.stop();
-      final code = e is TimeoutException ? 'timeout' : 'error';
-      await AiGateway.instance.recorder.recordCall(
-        callerTag: UsageCallerTags.orderCreator,
-        runId: runId,
-        provider: UsageProvider.gemini,
-        model: modelName,
-        kind: UsageKind.chat,
-        durationMs: sw.elapsedMilliseconds,
-        errorCode: code,
-      );
-      rethrow;
-    }
+    final r = await AiGateway.instance
+        .chatViaWorker(
+          messages: history,
+          modelName: modelName,
+          runId: runId,
+          tools: OrderCreatorTools.specs,
+          forceTextOnly: forceTextOnly,
+          callerTag: UsageCallerTags.orderCreator,
+        )
+        .timeout(_perInvokeTimeout);
+    return (
+      message: r.message,
+      usage: AiTokenUsage(
+        promptTokens: r.usage.promptTokens,
+        responseTokens: r.usage.responseTokens,
+        totalTokens: r.usage.totalTokens,
+      ),
+    );
   }
 
   // ── helpers ───────────────────────────────────────────────────────────────
@@ -311,12 +263,6 @@ class OrderCreatorAgent {
   bool _shouldContinue(int iterations, Duration elapsed) {
     return iterations < _maxIterations && elapsed < _maxExecutionTime;
   }
-
-  AiTokenUsage _usageFrom(ChatResult result) => AiTokenUsage(
-        promptTokens: result.usage.promptTokens ?? 0,
-        responseTokens: result.usage.responseTokens ?? 0,
-        totalTokens: result.usage.totalTokens ?? 0,
-      );
 
   void _logExchange({
     required String customer,

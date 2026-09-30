@@ -5,7 +5,7 @@ In progress, phased. Plan: `WALLET_BILLING_IMPLEMENTATION_PLAN.md` (full design)
 
 - **Backend**: `backend/wallet-worker/` — a free Cloudflare Worker (no card needed, unlike Firebase Cloud Functions which requires the paid Blaze plan). It holds the real Gemini/Sarvam API keys and is the *only* thing allowed to write wallet balances; the Flutter app can only read. See its `README.md` for setup/deploy.
 - **Firestore**: `wallets/{uid}` + `wallets/{uid}/usage_ledger/**`, read-only for the owner (rules in `firestore.rules`), write-only via the Worker's service account (bypasses rules). Firestore itself stays on the free Spark plan.
-- **Status as of 2026-09-26**: Phase 1 (Worker + rules) written and rules deployed. Worker itself not yet deployed to Cloudflare (needs the user's Cloudflare account + real API key secrets — see README). Flutter app does not call the Worker yet — still calls Gemini/Sarvam directly. Phases 2–4 (migrating call sites, wallet UI) not started.
+- **Status as of 2026-09-30**: Phases 1-3 done. Worker deployed at `https://stitch-genie-wallet.sarthakpatel2002-61e.workers.dev` (redeploy: `cd backend/wallet-worker && npx wrangler deploy`). Every AI call goes through it: `/chat` (assistant chat, order creator agent, and all of `GeminiService`: transcription, formatting, structured extraction), `/stt-batch` (Sarvam batch), `/stt-stream` + `/tts-stream` (metered WebSocket relays to Sarvam). The app bundles no API keys; `.env`/`flutter_dotenv` are gone. Phase 4 (wallet UI) not started.
 - **Don't re-derive the "why not Cloud Functions / why Cloudflare" reasoning** — it's in the plan file already: Cloud Functions requires a card on file even to stay free; Cloudflare Workers doesn't.
 
 <!-- Don't break existing functionality -->
