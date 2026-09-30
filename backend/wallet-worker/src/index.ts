@@ -2,7 +2,8 @@ import type { Env } from './env';
 import { verifyFirebaseIdToken } from './verifyToken';
 import { readBalance, deductFromWallet, WalletEmptyError } from './firestore';
 import { handleStream } from './stream';
-import { costMinorForChat, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
+import { verifyAppCheckToken } from './verifyAppCheck';
+import { isKnownChatModel, costMinorForChat, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -27,6 +28,7 @@ async function handleChat(req: Request, env: Env, uid: string): Promise<Response
   // Pre-flight: don't spend money calling Gemini if the wallet is already
   // empty. This is an optimization, not the security boundary — the real
   // boundary is the transactional check inside deductFromWallet below.
+  if (!isKnownChatModel(body.model)) return json({ error: 'UNKNOWN_MODEL' }, 400);
   const preflightBalance = await readBalance(env, uid);
   if (preflightBalance <= 0) return walletEmptyResponse(preflightBalance);
 
@@ -49,10 +51,12 @@ async function handleChat(req: Request, env: Env, uid: string): Promise<Response
     return json({ error: 'PROVIDER_ERROR', detail: await geminiRes.text() }, 502);
   }
   const result = (await geminiRes.json()) as {
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
   };
   const inputTokens = result.usageMetadata?.promptTokenCount ?? 0;
-  const outputTokens = result.usageMetadata?.candidatesTokenCount ?? 0;
+  // Thinking tokens are billed as output but reported separately.
+  const outputTokens =
+    (result.usageMetadata?.candidatesTokenCount ?? 0) + (result.usageMetadata?.thoughtsTokenCount ?? 0);
   const costMinor = costMinorForChat(body.model, inputTokens, outputTokens);
 
   try {
@@ -83,6 +87,7 @@ async function handleExtract(req: Request, env: Env, uid: string): Promise<Respo
     responseSchema?: unknown;
   };
 
+  if (!isKnownChatModel(body.model)) return json({ error: 'UNKNOWN_MODEL' }, 400);
   const preflightBalance = await readBalance(env, uid);
   if (preflightBalance <= 0) return walletEmptyResponse(preflightBalance);
 
@@ -103,10 +108,12 @@ async function handleExtract(req: Request, env: Env, uid: string): Promise<Respo
     return json({ error: 'PROVIDER_ERROR', detail: await geminiRes.text() }, 502);
   }
   const result = (await geminiRes.json()) as {
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
   };
   const inputTokens = result.usageMetadata?.promptTokenCount ?? 0;
-  const outputTokens = result.usageMetadata?.candidatesTokenCount ?? 0;
+  // Thinking tokens are billed as output but reported separately.
+  const outputTokens =
+    (result.usageMetadata?.candidatesTokenCount ?? 0) + (result.usageMetadata?.thoughtsTokenCount ?? 0);
   const costMinor = costMinorForChat(body.model, inputTokens, outputTokens);
 
   try {
@@ -200,6 +207,18 @@ export default {
     } catch (e) {
       return json({ error: 'UNAUTHENTICATED', detail: String(e) }, 401);
     }
+
+    if (env.APP_CHECK_MODE !== 'off') {
+      try {
+        await verifyAppCheckToken(req.headers.get('X-Firebase-AppCheck'), env.FIREBASE_PROJECT_NUMBER);
+      } catch (e) {
+        console.warn('app check failed', uid, url.pathname, String(e));
+        if (env.APP_CHECK_MODE === 'enforce') return json({ error: 'APP_CHECK_FAILED' }, 401);
+      }
+    }
+
+    const { success } = await env.USER_LIMITER.limit({ key: uid });
+    if (!success) return json({ error: 'RATE_LIMITED' }, 429);
 
     try {
       switch (url.pathname) {

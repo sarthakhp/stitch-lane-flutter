@@ -1,3 +1,4 @@
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -39,6 +40,18 @@ class StartupOrchestrator {
         options: DefaultFirebaseOptions.currentPlatform,
       );
       StartupTracker.instance.mark('firebase_initialized');
+
+      // App Check lets the wallet Worker tell the real app from a script
+      // holding a stolen login token. Isolated: if it fails, the app still
+      // starts and the Worker (in monitor mode) still serves the request.
+      try {
+        await FirebaseAppCheck.instance.activate(
+          androidProvider:
+              kDebugMode ? AndroidProvider.debug : AndroidProvider.playIntegrity,
+        );
+      } catch (e) {
+        AppLogger.warning('App Check activation failed: $e');
+      }
 
       // Route uncaught Flutter/Dart errors to Crashlytics. Debug builds skip
       // reporting (kept local in the console) so local dev noise never

@@ -25,6 +25,10 @@ const CHAT_RATES: Record<string, RateUsdPerMillion> = {
 const SARVAM_STT_INR_PER_SEC = 30.0 / 3600.0; // ₹30/hour
 const SARVAM_TTS_INR_PER_CHAR = 30.0 / 10000.0; // ₹30/10k chars
 
+export function isKnownChatModel(model: unknown): model is string {
+  return typeof model === 'string' && Object.prototype.hasOwnProperty.call(CHAT_RATES, model);
+}
+
 /** Returns cost in paise (integer, rounded up so we never under-charge). */
 export function costMinorForChat(
   model: string,

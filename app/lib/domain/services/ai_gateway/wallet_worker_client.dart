@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+
+import '../../../utils/app_logger.dart';
 
 /// Thrown when the user's monthly AI wallet is empty (Worker returns HTTP 402).
 class WalletEmptyException implements Exception {
@@ -35,6 +38,14 @@ class WorkerChatRequest {
         if (generationConfig != null) 'generationConfig': generationConfig,
         if (tools != null) 'tools': tools,
       };
+}
+
+/// Worker rejected the call because this user sent too many requests.
+class AiRateLimitedException implements Exception {
+  const AiRateLimitedException();
+
+  @override
+  String toString() => 'AiRateLimitedException';
 }
 
 /// Non-200, non-402 response from the Worker.
@@ -113,14 +124,11 @@ class WalletWorkerClient {
     String path,
     Map<String, dynamic> payload,
   ) async {
-    final idToken = await _getIdToken();
+    final headers = await _authHeaders();
     final response = await http
         .post(
           Uri.parse('$_baseUrl$path'),
-          headers: {
-            'Authorization': 'Bearer $idToken',
-            'Content-Type': 'application/json',
-          },
+          headers: {...headers, 'Content-Type': 'application/json'},
           body: jsonEncode(payload),
         )
         .timeout(_timeout);
@@ -129,6 +137,7 @@ class WalletWorkerClient {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       throw WalletEmptyException((body['balanceMinor'] as num?)?.toInt() ?? 0);
     }
+    if (response.statusCode == 429) throw const AiRateLimitedException();
     if (response.statusCode != 200) {
       throw WorkerHttpException(path, response.statusCode, response.body);
     }
@@ -142,12 +151,27 @@ class WalletWorkerClient {
     String path,
     Map<String, String> query,
   ) async {
-    final idToken = await _getIdToken();
+    final headers = await _authHeaders();
     final base = Uri.parse(_baseUrl);
     return (
       uri: base.replace(scheme: 'wss', path: path, queryParameters: query),
-      headers: {'Authorization': 'Bearer $idToken'},
+      headers: headers,
     );
+  }
+
+  Future<Map<String, String>> _authHeaders() async {
+    final idToken = await _getIdToken();
+    String? appCheck;
+    try {
+      appCheck = await FirebaseAppCheck.instance.getToken();
+    } catch (e) {
+      // Worker decides what a missing token means (monitor vs enforce).
+      AppLogger.warning('App Check token unavailable: $e');
+    }
+    return {
+      'Authorization': 'Bearer $idToken',
+      if (appCheck != null) 'X-Firebase-AppCheck': appCheck,
+    };
   }
 
   Future<String> _getIdToken() async {

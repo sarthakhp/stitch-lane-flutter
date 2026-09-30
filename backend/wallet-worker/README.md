@@ -58,3 +58,15 @@ To test the empty-wallet block, temporarily edit `balanceMinor` to `0` directly 
 - The Flutter app still calls Gemini/Sarvam directly — nothing routes through this Worker yet. That's Phase 2 (chat) and Phase 3 (remaining call sites).
 - No client UI for balance/low-balance/blocked state — Phase 4.
 - No Google Pay/UPI top-up — deferred, Phase 5.
+
+## App Check and rate limiting
+
+- Every request carries an App Check token (`X-Firebase-AppCheck`). `APP_CHECK_MODE` in `wrangler.toml`:
+  `monitor` logs failures and allows the request (current), `enforce` rejects them with 401.
+- One-time setup: Firebase Console → App Check → register the Android app with **Play Integrity**
+  (needs the SHA-256 of both the upload key and the Play App Signing key).
+- Debug builds use the debug provider: run the app, copy the debug token from logcat
+  (`Enter this debug secret into the allow list`), add it under App Check → Manage debug tokens.
+- Sideloaded release APKs (GitHub Releases) fail Play Integrity, so they only work in `monitor` mode.
+- Switch to `enforce` only after `npx wrangler tail` shows no `app check failed` lines from real users.
+- `USER_LIMITER`: 30 requests per uid per minute, returns 429 `RATE_LIMITED`.

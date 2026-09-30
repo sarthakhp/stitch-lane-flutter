@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 
 import '../connectivity/connectivity_service.dart';
+import 'wallet_worker_client.dart';
 
 /// Converts any exception thrown by an AI / transcription call — Gemini (via
 /// googleai_dart or langchain_google), network failures, or timeouts — into a
@@ -12,6 +13,15 @@ import '../connectivity/connectivity_service.dart';
 /// (chat, order creator, transcription) shows consistent wording instead of
 /// leaking raw strings like `RateLimitException(429): ...` to the tailor.
 String describeAiError(Object error) {
+  if (error is WalletEmptyException) {
+    return "You've used this month's free AI allowance. It resets on the "
+        '1st of next month.';
+  }
+  if (error is AiRateLimitedException) {
+    return 'Too many AI requests in a short time. Please wait a minute and '
+        'try again.';
+  }
+
   final lower = error.toString().toLowerCase();
   bool has(String s) => lower.contains(s);
 
@@ -57,7 +67,8 @@ String describeAiError(Object error) {
       has('unauthorized') ||
       has('401') ||
       has('403')) {
-    return 'The AI key is missing or invalid. Please check the API key.';
+    return 'Could not verify your account with the AI service. Please sign '
+        'out and back in, then try again.';
   }
 
   // Google server-side hiccup.

@@ -58,6 +58,7 @@ dependencies:
       url: https://github.com/davidmigloz/ai_clients_dart.git
       path: packages/googleai_dart
   device_info_plus: ^12.4.0
+  firebase_app_check: ^0.3.2+10
 
 dev_dependencies:
   flutter_test:

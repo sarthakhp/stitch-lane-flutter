@@ -19,3 +19,13 @@ compatibility_date = "2024-11-01"
 
 [vars]
 FIREBASE_PROJECT_ID = "stitch-lane-flutter"
+FIREBASE_PROJECT_NUMBER = "1036651729586"
+# Start in "monitor" so builds without App Check keep working; switch to
+# "enforce" once every tester is on an App Check build (see README).
+APP_CHECK_MODE = "monitor"
+
+# 30 AI requests per user per minute. Plenty for a person, stops scripts.
+[[ratelimits]]
+name = "USER_LIMITER"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
