@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stitch_lane_app/domain/services/ai_gateway/wallet_worker_client.dart';
 import 'package:stitch_lane_app/domain/services/ai_gateway/ai_error.dart';
 
 void main() {
@@ -37,11 +38,25 @@ void main() {
       );
     });
 
-    test('invalid API key → check the API key', () {
+    test('auth failure → sign back in', () {
       expect(
         describeAiError('API_KEY_INVALID: 403 permission denied')
             .toLowerCase(),
-        contains('api key'),
+        contains('sign out and back in'),
+      );
+    });
+
+    test('empty wallet → monthly allowance message', () {
+      expect(
+        describeAiError(const WalletEmptyException(0)),
+        contains('free AI allowance'),
+      );
+    });
+
+    test('rate limited → wait a minute', () {
+      expect(
+        describeAiError(const AiRateLimitedException()),
+        contains('wait a minute'),
       );
     });
 

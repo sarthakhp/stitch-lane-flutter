@@ -97,6 +97,10 @@ class AuthController extends ChangeNotifier {
   String? get name => _devBypass ? _devName : _user?.displayName;
   String? get photoUrl => _devBypass ? null : _user?.photoURL;
   bool get isLoading => _isLoading;
+
+  // Set by [signOut] so the auth listener can tell a user-initiated sign-out
+  // from Firebase dropping the session on its own.
+  bool _signOutRequested = false;
   String? get errorMessage => _errorMessage;
   bool get isDevBypass => _devBypass;
 
@@ -120,6 +124,8 @@ class AuthController extends ChangeNotifier {
       _user = user;
       _status = AuthStatus.authenticated;
       _hint.write(true);
+      _signOutRequested = false;
+      AppLogger.setUser(user.uid);
       AppLogger.info('AuthController: authenticated uid=${user.uid}');
       notifyListeners();
       return;
@@ -137,13 +143,28 @@ class AuthController extends ChangeNotifier {
         _resolved = true;
         _status = AuthStatus.unauthenticated;
         _hint.write(false);
-        AppLogger.warning('AuthController: restore timed out — showing login');
+        // Recorded as an error so it shows up in Crashlytics: this is the
+        // "reopened the app and got logged out" path.
+        AppLogger.error(
+          'AuthController: session restore timed out after '
+          '${restoreGrace.inSeconds}s, showing login',
+          StateError('auth_restore_timeout'),
+        );
         notifyListeners();
       });
       return; // remain unknown
     }
 
     // Genuine sign-out, or a null after we'd already resolved → show login.
+    if (_user != null && !_signOutRequested) {
+      AppLogger.error(
+        'AuthController: UNEXPECTED sign-out (uid=${_user!.uid}); Firebase '
+        'dropped the session without the user signing out',
+        StateError('auth_unexpected_signout'),
+      );
+    }
+    _signOutRequested = false;
+    AppLogger.setUser(null);
     _restoreTimer?.cancel();
     _resolved = true;
     _user = null;
@@ -210,6 +231,8 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _signOutRequested = true;
+    AppLogger.info('AuthController: user-initiated sign-out');
     await AuthService.signOut(
       customerRepository: customerRepository,
       orderRepository: orderRepository,

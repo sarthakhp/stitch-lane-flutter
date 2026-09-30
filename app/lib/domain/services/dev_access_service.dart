@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/device_identity.dart';
 
@@ -17,6 +18,9 @@ class DevAccessService {
   static const _collection = 'app_config';
   static const _doc = 'dev_devices';
   static const _field = 'allowedDeviceIds';
+
+  /// Live value for widgets (e.g. the floating debug-report button).
+  static final ValueNotifier<bool> allowed = ValueNotifier(false);
 
   static bool _isAllowed = false;
   static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
@@ -37,15 +41,26 @@ class DevAccessService {
         .listen(
       (snapshot) {
         final ids = snapshot.data()?[_field];
-        _isAllowed = ids is List && ids.contains(deviceId);
+        _setAllowed(ids is List && ids.contains(deviceId));
       },
       onError: (e) {
         AppLogger.warning('DevAccessService: listener error, defaulting to hidden: $e');
-        _isAllowed = false;
+        _setAllowed(false);
       },
     );
   }
 
+  static void _setAllowed(bool value) {
+    _isAllowed = value;
+    allowed.value = value;
+    // Tester devices always keep a local log file so a debug report has
+    // something in it, even if they never turned on debug logs in settings.
+    if (value) AppLogger.enableFileLogging();
+  }
+
   /// Test-only escape hatch.
-  static void setAllowedForTesting(bool value) => _isAllowed = value;
+  static void setAllowedForTesting(bool value) {
+    _isAllowed = value;
+    allowed.value = value;
+  }
 }

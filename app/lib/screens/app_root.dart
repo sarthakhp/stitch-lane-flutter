@@ -15,6 +15,7 @@ import '../main.dart' show navigatorKey, routeObserver;
 import '../utils/app_logger.dart';
 import '../utils/startup_tracker.dart';
 import '../utils/startup_orchestrator.dart';
+import '../presentation/widgets/debug/debug_report_overlay.dart';
 import '../presentation/widgets/sync/reader_mode_overlay.dart';
 import 'home_shell_host.dart';
 import 'login_screen.dart';
@@ -37,8 +38,9 @@ class AppRoot extends StatelessWidget {
       navigatorObservers: [routeObserver],
       // Wrap every route so the read-only strip shows app-wide (shell + pushed
       // detail screens), not just inside the home shell.
-      builder: (context, child) =>
-          ReaderModeOverlay(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => DebugReportOverlay(
+        child: ReaderModeOverlay(child: child ?? const SizedBox.shrink()),
+      ),
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
