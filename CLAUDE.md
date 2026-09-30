@@ -1,3 +1,31 @@
+<!-- AI wallet billing -->
+## AI wallet billing (₹20/month free, server-enforced)
+
+In progress, phased. Plan: `WALLET_BILLING_IMPLEMENTATION_PLAN.md` (full design) and the active phased plan at `/Users/psarthak/.claude/plans/tingly-drifting-cocke.md`.
+
+- **Backend**: `backend/wallet-worker/` — a free Cloudflare Worker (no card needed, unlike Firebase Cloud Functions which requires the paid Blaze plan). It holds the real Gemini/Sarvam API keys and is the *only* thing allowed to write wallet balances; the Flutter app can only read. See its `README.md` for setup/deploy.
+- **Firestore**: `wallets/{uid}` + `wallets/{uid}/usage_ledger/**`, read-only for the owner (rules in `firestore.rules`), write-only via the Worker's service account (bypasses rules). Firestore itself stays on the free Spark plan.
+- **Status as of 2026-09-26**: Phase 1 (Worker + rules) written and rules deployed. Worker itself not yet deployed to Cloudflare (needs the user's Cloudflare account + real API key secrets — see README). Flutter app does not call the Worker yet — still calls Gemini/Sarvam directly. Phases 2–4 (migrating call sites, wallet UI) not started.
+- **Don't re-derive the "why not Cloud Functions / why Cloudflare" reasoning** — it's in the plan file already: Cloud Functions requires a card on file even to stay free; Cloudflare Workers doesn't.
+
+<!-- Don't break existing functionality -->
+## Rule #1: never break existing functionality
+
+Before touching any shared file (model, service, widget, route used in more than one place), stop and spend real time confirming the change is safe. This matters more than speed.
+
+- **Find every caller first.** Grep/graph-search for every usage of the thing you're about to change before editing it. If you can't enumerate the callers, you can't know the blast radius.
+- **Prefer additive over rewriting.** New optional field, new `if` branch, new wrapped condition — not a rewrite of shared logic. Existing call sites should keep working unchanged unless the user explicitly asked for a behavior change there.
+- **New/risky features must be isolated**, not woven into existing flows. Self-contained service, fails closed/safe, can't take down unrelated business logic if it errors. See `AiKillSwitch` / `DevAccessService` as the reference pattern: one small service, one Firestore doc, try/catch around every remote read, safe default on error.
+- **Verify after every change**, not just at the end: `flutter analyze` on changed files at minimum; for UI changes, actually run and check the screen. Don't claim something works without checking.
+- **When in doubt about impact, say so** rather than guessing — flag it to the user instead of assuming a change is safe.
+
+<!-- Code quality -->
+## Code quality
+
+- **Modular, never spaghetti.** One responsibility per file/class/widget. If a file is doing more than one job, split it. Follow the existing pattern in this repo: e.g. `developer_screen.dart` is a thin composition shell — each tool is its own card widget under `widgets/developer/`. Do the same for new screens/features.
+- **No premature abstraction, but no copy-paste sprawl either.** Three near-identical blocks → extract. One-off logic → keep it inline, don't build a framework for it.
+- **Comments explain "why", not "what."** Only write one when something non-obvious needs a reason (a workaround, a fail-safe default, a gotcha). Skip comments that just restate the code.
+
 <!-- Play Store publishing -->
 ## Play Store publishing
 

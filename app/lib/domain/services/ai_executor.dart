@@ -11,6 +11,7 @@ import 'ai_chat_history.dart';
 import 'ai_chat_models.dart';
 import 'ai_gateway/ai_gateway.dart';
 import 'ai_gateway/usage_event.dart';
+import 'ai_gateway/wallet_worker_client.dart';
 import 'ai_query/ai_query_dispatcher.dart';
 
 /// Result of a single AI exchange (one user message → one final response).
@@ -296,5 +297,117 @@ class AiExecutor {
       final prefix = i == 0 ? 'AI_EXCHANGE: ' : 'AI_EXCHANGE+: ';
       AppLogger.info('$prefix${logStr.substring(i, end)}');
     }
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Worker-routed path (Phase 2): same loop logic as run(), but each model
+  // call goes through AiGateway.chatViaWorker() instead of the SDK directly.
+  // ---------------------------------------------------------------------------
+
+  /// Runs the model loop through the Cloudflare wallet Worker.
+  /// Throws [WalletEmptyException] if the wallet is empty.
+  /// All other behaviour (tool calls, parsing, logging) is identical to [run].
+  static Future<AiExecutorResult> runViaWorker(
+    List<ChatMessage> history, {
+    required String modelName,
+    required List<ToolSpec> tools,
+    required Map<String, dynamic> responseSchema,
+    String? systemPrompt,
+  }) async {
+    final runId = const Uuid().v4();
+
+    final toolCallRecords = <ToolCallRecord>[];
+    final proposedActions = <ProposedAction>[];
+    var totalUsage = AiTokenUsage.zero;
+    final steps = <Map<String, dynamic>>[];
+    final stopwatch = Stopwatch()..start();
+
+    var workerResult = await AiGateway.instance.chatViaWorker(
+      messages: history,
+      modelName: modelName,
+      runId: runId,
+      tools: tools,
+      responseSchema: responseSchema,
+    );
+    var aiMessage = workerResult.message;
+    var stepUsage = const AiTokenUsage(
+      promptTokens: 0,
+      responseTokens: 0,
+      totalTokens: 0,
+    );
+    totalUsage = totalUsage + stepUsage;
+
+    steps.add(_buildStepLog('initial', stepUsage, aiMessage));
+    history.add(aiMessage);
+
+    var iterations = 0;
+    while (aiMessage.toolCalls.isNotEmpty && _shouldContinue(iterations, stopwatch.elapsed)) {
+      iterations++;
+      final toolCall = aiMessage.toolCalls.first;
+      final String toolResult;
+      if (ProposedActionFactory.isActionTool(toolCall.name)) {
+        final action = ProposedActionFactory.build(toolCall.name, toolCall.arguments);
+        final existing = proposedActions.indexWhere((a) => a.sameChange(action));
+        if (existing >= 0) {
+          final union = <String>{
+            ...proposedActions[existing].candidateOrderIds,
+            ...action.candidateOrderIds,
+          }.toList();
+          proposedActions[existing] =
+              proposedActions[existing].copyWith(candidateOrderIds: union);
+        } else {
+          proposedActions.add(action);
+        }
+        toolResult = ProposedActionFactory.stagedToolResult;
+      } else {
+        toolResult = await _executeTool(toolCall, toolCallRecords);
+      }
+      steps.last['tool_sql'] = toolCall.arguments['sql'];
+      steps.last['tool_result'] = toolResult;
+
+      history.add(ChatMessage.tool(toolCallId: toolCall.id, content: toolResult));
+
+      final forceTextOnly = !_shouldContinue(iterations, stopwatch.elapsed);
+      workerResult = await AiGateway.instance.chatViaWorker(
+        messages: history,
+        modelName: modelName,
+        runId: runId,
+        tools: tools,
+        responseSchema: responseSchema,
+        forceTextOnly: forceTextOnly,
+      );
+      aiMessage = workerResult.message;
+      stepUsage = AiTokenUsage.zero;
+      totalUsage = totalUsage + stepUsage;
+
+      steps.add(_buildStepLog('after_tool', stepUsage, aiMessage));
+      history.add(aiMessage);
+    }
+
+    clearThoughtSignatureCache();
+
+    final stoppedEarly = aiMessage.toolCalls.isNotEmpty;
+    final rawContent = aiMessage.contentAsString;
+    final parsed = _parseStructuredResponse(rawContent);
+
+    _logExchange(
+      systemPrompt: systemPrompt,
+      userMessage: history.whereType<HumanChatMessage>().last.contentAsString,
+      rawResponse: rawContent,
+      steps: steps,
+      usage: totalUsage,
+      uiComponents: parsed.uiComponents,
+      stoppedEarly: stoppedEarly,
+    );
+
+    return AiExecutorResult(
+      rawResponse: rawContent,
+      responseText: parsed.text,
+      uiComponents: parsed.uiComponents,
+      proposedActions: proposedActions,
+      toolCalls: toolCallRecords,
+      usage: totalUsage,
+    );
   }
 }

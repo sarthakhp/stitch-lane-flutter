@@ -13,5 +13,21 @@ service cloud.firestore {
       allow read: if request.auth != null;
       allow write: if false;
     }
+
+    // AI wallet balance + usage ledger — the whole point of this billing
+    // feature is that the app itself cannot be trusted to set its own
+    // balance. Only the wallet Cloudflare Worker (backend/wallet-worker/),
+    // authenticating with a service account, can write here; the Admin
+    // SDK / service-account access path bypasses these rules entirely, so
+    // "write: if false" for everyone else is the actual enforcement, not
+    // just a formality. See WALLET_BILLING_IMPLEMENTATION_PLAN.md.
+    match /wallets/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /wallets/{uid}/usage_ledger/{document=**} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
   }
 }

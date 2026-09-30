@@ -4,6 +4,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import '../domain/services/ai_gateway/ai_kill_switch.dart';
 import '../domain/services/auth_service.dart';
+import '../domain/services/dev_access_service.dart';
 import '../domain/services/notification_service.dart';
 import '../firebase_options.dart';
 import 'app_logger.dart';
@@ -64,6 +65,10 @@ class StartupOrchestrator {
       // Start listening for the remote AI kill switch. Fails open (AI stays
       // enabled) if this never fires or errors — see AiKillSwitch.
       AiKillSwitch.listen();
+
+      // Start listening for the developer-tools device allowlist. Fails
+      // closed (Developer section stays hidden) — see DevAccessService.
+      DevAccessService.listen();
     } catch (e) {
       AppLogger.error('StartupOrchestrator: Firebase init failed', e);
       rethrow;

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../config/app_config.dart';
 import '../../constants/app_constants.dart';
 import '../../domain/services/order_service.dart';
+import '../../domain/services/dev_access_service.dart';
 import '../../domain/state/auth_controller.dart';
 import '../../domain/state/order_state.dart';
 import '../../domain/state/customer_state.dart';
@@ -316,15 +317,18 @@ class HomeTab extends StatelessWidget {
             visualDensity: VisualDensity.compact,
           ),
         ),
-        const PopupMenuItem<String>(
-          value: 'developer',
-          child: ListTile(
-            leading: Icon(Icons.code),
-            title: Text('Developer'),
-            contentPadding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
+        // Hidden unless this device's ID is on the remote allowlist — see
+        // DevAccessService. Never affects any other menu item or app logic.
+        if (DevAccessService.isAllowed)
+          const PopupMenuItem<String>(
+            value: 'developer',
+            child: ListTile(
+              leading: Icon(Icons.code),
+              title: Text('Developer'),
+              contentPadding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+            ),
           ),
-        ),
       ],
     );
   }

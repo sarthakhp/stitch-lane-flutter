@@ -5,6 +5,7 @@ import '../../backend/backend.dart';
 import '../../utils/app_logger.dart';
 import 'ai_action/proposed_action.dart';
 import 'ai_gateway/ai_error.dart';
+import 'ai_gateway/wallet_worker_client.dart';
 import 'ai_chat_config.dart';
 import 'ai_chat_history.dart';
 import 'ai_chat_models.dart';
@@ -101,10 +102,11 @@ class AiChatService {
     ];
 
     try {
-      final result = await AiExecutor.run(
-        _model!,
+      final result = await AiExecutor.runViaWorker(
         history,
         modelName: modelName,
+        tools: canWrite ? aiTools : aiReadOnlyTools,
+        responseSchema: aiResponseSchema,
         systemPrompt: systemPrompt,
       );
 
@@ -141,6 +143,12 @@ class AiChatService {
         usage: result.usage,
         uiComponents: components,
         proposedActions: enrichedActions,
+      );
+    } on WalletEmptyException {
+      clearThoughtSignatureCache();
+      return AiChatResponse(
+        text: 'Your free AI allowance for this month is used up. It resets next month.',
+        usage: AiTokenUsage.zero,
       );
     } catch (e) {
       AppLogger.error('AI chat error', e);
