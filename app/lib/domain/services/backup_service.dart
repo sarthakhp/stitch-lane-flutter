@@ -74,6 +74,7 @@ class BackupService {
     required MeasurementRepository measurementRepository,
     required SettingsRepository settingsRepository,
     MeasurementFieldRepository? measurementFieldRepository,
+    DateTime? backupTakenAt,
   }) async {
     final backupData = jsonDecode(backupJson) as Map<String, dynamic>;
     _validateBackup(backupData);
@@ -88,7 +89,7 @@ class BackupService {
       await _restoreCustomers(boxes, customerRepository);
       await _restoreOrders(boxes, orderRepository);
       await _restoreMeasurements(boxes, measurementRepository);
-      await _restoreSettings(boxes, settingsRepository);
+      await _restoreSettings(boxes, settingsRepository, backupTakenAt);
       if (measurementFieldRepository != null) {
         await _restoreMeasurementFields(boxes, measurementFieldRepository);
       }
@@ -194,12 +195,20 @@ class BackupService {
   static Future<void> _restoreSettings(
     Map<String, dynamic> boxes,
     SettingsRepository settingsRepository,
+    DateTime? backupTakenAt,
   ) async {
     final settingsJson = boxes[_settingsKey] as Map<String, dynamic>?;
     if (settingsJson == null) return;
 
     final settings = AppSettings.fromJson(settingsJson);
-    final safeSettings = settings.copyWith(autoBackupEnabled: false);
+    // The snapshot's lastBackupTime is from the backup *before* this one, so
+    // prefer when this backup was actually taken (Drive modifiedTime).
+    final safeSettings = settings.copyWith(
+      autoBackupEnabled: false,
+      lastBackupTime: backupTakenAt ?? settings.lastBackupTime,
+      lastBackupStatus: backupTakenAt != null ? 'success' : null,
+      lastBackupError: backupTakenAt != null ? '' : null,
+    );
     await settingsRepository.saveSettings(safeSettings);
   }
 

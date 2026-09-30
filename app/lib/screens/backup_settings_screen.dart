@@ -142,7 +142,8 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     try {
       backupState.setLoading(true);
       backupState.setProgress(0.2);
-      final backupJson = await DriveService.downloadBackup();
+      final download = await DriveService.downloadBackupWithTime();
+      final backupJson = download?.json;
       if (backupJson == null) {
         backupState.setError('No backup found on Google Drive');
         if (context.mounted) {
@@ -194,6 +195,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
         measurementRepository: measurementRepository,
         settingsRepository: settingsRepository,
         measurementFieldRepository: measurementFieldRepository,
+        backupTakenAt: download?.modifiedTime,
       );
       // Photos and audio download in the background (see MediaHydrationService).
       backupState.setProgress(0.9);

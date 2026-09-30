@@ -7,6 +7,19 @@ import 'package:langchain/langchain.dart';
 class GeminiRestSerializer {
   GeminiRestSerializer._();
 
+  /// Raw model `parts` for each tool-calling turn, keyed by the first tool
+  /// call's id. Gemini 3 attaches a `thoughtSignature` to function-call parts
+  /// and rejects the next request (400 INVALID_ARGUMENT) if the history is
+  /// replayed without it, so those turns are sent back verbatim.
+  static final Map<String, List<dynamic>> _rawToolTurns = {};
+
+  /// Tool name per call id, for `functionResponse.name`.
+  static final Map<String, String> _toolNames = {};
+  static int _callSeq = 0;
+
+  /// Rough bound so a long-lived session can't grow these maps forever.
+  static const _maxCached = 500;
+
   /// Converts a list of LangChain [ChatMessage]s to Gemini REST `contents`.
   /// System messages are NOT included here — they go in `systemInstruction`.
   static List<Map<String, dynamic>> serializeContents(List<ChatMessage> messages) {
@@ -20,15 +33,15 @@ class GeminiRestSerializer {
         });
       } else if (msg is AIChatMessage) {
         if (msg.toolCalls.isNotEmpty) {
-          // Model turn with tool calls
+          final raw = _rawToolTurns[msg.toolCalls.first.id];
           contents.add({
             'role': 'model',
-            'parts': msg.toolCalls.map((tc) => {
-              'functionCall': {
-                'name': tc.name,
-                'args': tc.arguments,
-              },
-            }).toList(),
+            'parts': raw ??
+                msg.toolCalls
+                    .map((tc) => {
+                          'functionCall': {'name': tc.name, 'args': tc.arguments},
+                        })
+                    .toList(),
           });
         } else {
           contents.add({
@@ -37,16 +50,23 @@ class GeminiRestSerializer {
           });
         }
       } else if (msg is ToolChatMessage) {
-        // Tool result — Gemini expects role "user" with functionResponse parts
-        contents.add({
-          'role': 'user',
-          'parts': [{
-            'functionResponse': {
-              'name': msg.toolCallId, // LangChain stores the tool name in toolCallId for ToolChatMessage
-              'response': {'result': msg.contentAsString},
-            },
-          }],
-        });
+        final part = {
+          'functionResponse': {
+            'name': _toolNames[msg.toolCallId] ?? msg.toolCallId,
+            'response': {'result': msg.contentAsString},
+          },
+        };
+        // All results for one model turn must go back in a single user turn.
+        final last = contents.isEmpty ? null : contents.last;
+        final lastParts = last?['parts'] as List?;
+        if (last != null &&
+            last['role'] == 'user' &&
+            lastParts != null &&
+            lastParts.every((p) => (p as Map).containsKey('functionResponse'))) {
+          lastParts.add(part);
+        } else {
+          contents.add({'role': 'user', 'parts': [part]});
+        }
       }
     }
     return contents;
@@ -109,8 +129,11 @@ class GeminiRestSerializer {
       if (p.containsKey('functionCall')) {
         final fc = p['functionCall'] as Map<String, dynamic>;
         final args = (fc['args'] as Map<String, dynamic>?) ?? {};
+        final name = fc['name'] as String;
+        final id = '$name#${_callSeq++}';
+        _toolNames[id] = name;
         toolCalls.add(AIChatMessageToolCall(
-          id: fc['name'] as String,
+          id: id,
           name: fc['name'] as String,
           argumentsRaw: args.toString(),
           arguments: args,
@@ -121,6 +144,14 @@ class GeminiRestSerializer {
     }
 
     if (toolCalls.isNotEmpty) {
+      if (_rawToolTurns.length > _maxCached) {
+        _rawToolTurns.clear();
+        _toolNames.clear();
+        for (final tc in toolCalls) {
+          _toolNames[tc.id] = tc.name;
+        }
+      }
+      _rawToolTurns[toolCalls.first.id] = parts;
       return AIChatMessage(content: '', toolCalls: toolCalls);
     }
     return AIChatMessage(content: textBuffer.toString());

@@ -96,7 +96,14 @@ class DriveService {
     }
   }
 
-  static Future<String?> downloadBackup() async {
+  static Future<String?> downloadBackup() async =>
+      (await downloadBackupWithTime())?.json;
+
+  /// Downloads the backup plus Drive's `modifiedTime` for it. The backup is
+  /// one file updated in place on every backup, so `modifiedTime` is when
+  /// the user last actually backed up. The `lastBackupTime` inside the JSON
+  /// is not: it is snapshotted before that backup's own success is recorded.
+  static Future<({String json, DateTime? modifiedTime})?> downloadBackupWithTime() async {
     final driveApi = await getDriveApi();
     final folderId = await _getAppDataFolderId(driveApi);
 
@@ -110,6 +117,14 @@ class DriveService {
       return null;
     }
 
+    DateTime? modifiedTime;
+    try {
+      final meta = await driveApi.files.get(fileId, $fields: 'modifiedTime') as drive.File;
+      modifiedTime = meta.modifiedTime?.toLocal();
+    } catch (e) {
+      AppLogger.warning('downloadBackup: could not read modifiedTime: $e');
+    }
+
     final response = await driveApi.files.get(
       fileId,
       downloadOptions: drive.DownloadOptions.fullMedia,
@@ -120,7 +135,7 @@ class DriveService {
       dataBytes.addAll(chunk);
     }
 
-    return utf8.decode(dataBytes);
+    return (json: utf8.decode(dataBytes), modifiedTime: modifiedTime);
   }
 
   static Future<BackupInfo?> getBackupInfo() async {

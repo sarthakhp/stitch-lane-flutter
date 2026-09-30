@@ -63,8 +63,11 @@ class _DraggableDebugButtonState extends State<_DraggableDebugButton> {
       left: pos.dx,
       top: pos.dy,
       child: GestureDetector(
+        // Read the latest _pos, not the build-time `pos`: several pan events
+        // can arrive per frame, and adding each delta to the stale value
+        // drops movement, so the button lags behind the finger.
         onPanUpdate: (d) => setState(() {
-          final next = pos + d.delta;
+          final next = (_pos ?? pos) + d.delta;
           _pos = Offset(
             next.dx.clamp(0, screen.width - _size),
             next.dy.clamp(media.padding.top, screen.height - _size - media.padding.bottom),

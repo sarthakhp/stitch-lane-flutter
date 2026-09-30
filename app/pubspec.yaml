@@ -90,3 +90,12 @@ flutter_launcher_icons:
   adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: "assets/images/icon_for_light_background.png"
 
+
+# The sqlite3 package's build hook downloads a prebuilt SQLite from GitHub,
+# and on some networks the download fails its hash check, breaking every
+# `flutter test`. Only tests use package:sqlite3 (via sqflite_common_ffi); the
+# app uses sqflite's platform SQLite. So link the OS copy instead.
+hooks:
+  user_defines:
+    sqlite3:
+      source: system
