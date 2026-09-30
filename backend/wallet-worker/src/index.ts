@@ -1,9 +1,33 @@
 import type { Env } from './env';
 import { verifyFirebaseIdToken } from './verifyToken';
-import { readBalance, deductFromWallet, WalletEmptyError } from './firestore';
+import { readBalance, deductFromWallet } from './firestore';
 import { handleStream } from './stream';
 import { verifyAppCheckToken } from './verifyAppCheck';
 import { isKnownChatModel, costMinorForChat, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
+
+/**
+ * Responds as soon as the provider answers and does the wallet transaction
+ * (3 Firestore round trips) afterwards via waitUntil, so the user never
+ * waits on billing. The charge still always happens; the app's balance chip
+ * updates from its Firestore listener. The returned balance is the
+ * pre-flight balance minus this call's cost, for display only.
+ */
+function respondThenDeduct(
+  ctx: ExecutionContext,
+  env: Env,
+  uid: string,
+  costMinor: number,
+  ledger: { provider: string; model: string; kind: string; costMinor: number },
+  result: unknown,
+  preflightBalance: number,
+): Response {
+  ctx.waitUntil(
+    deductFromWallet({ env, uid, costMinor, ledger }).catch((e) =>
+      console.error('deduct failed', uid, ledger.kind, costMinor, String(e)),
+    ),
+  );
+  return json({ result, balanceMinor: Math.max(0, preflightBalance - costMinor) });
+}
 
 function url_path(req: Request): string {
   return new URL(req.url).pathname;
@@ -20,7 +44,7 @@ function walletEmptyResponse(balanceMinor: number): Response {
   return json({ error: 'WALLET_EMPTY', balanceMinor }, 402);
 }
 
-async function handleChat(req: Request, env: Env, uid: string): Promise<Response> {
+async function handleChat(req: Request, env: Env, uid: string, ctx: ExecutionContext): Promise<Response> {
   const body = (await req.json()) as {
     model: string;
     contents: unknown;
@@ -63,28 +87,11 @@ async function handleChat(req: Request, env: Env, uid: string): Promise<Response
     (result.usageMetadata?.candidatesTokenCount ?? 0) + (result.usageMetadata?.thoughtsTokenCount ?? 0);
   const costMinor = costMinorForChat(body.model, inputTokens, outputTokens);
 
-  try {
-    const { balanceMinor } = await deductFromWallet({
-      env,
-      uid,
-      costMinor,
-      ledger: { provider: 'gemini', model: body.model, kind: 'chat', costMinor },
-    });
-    return json({ result, balanceMinor });
-  } catch (e) {
-    if (e instanceof WalletEmptyError) {
-      // The provider call already happened and cost real money on our
-      // side even though the user's wallet can't cover it (a concurrent
-      // request raced us between the pre-flight check and here). This is
-      // an accepted, rare edge case — see index.ts module comment.
-      return walletEmptyResponse(e.balanceMinor);
-    }
-    throw e;
-  }
+  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: 'chat', costMinor }, result, preflightBalance);
 }
 
 /** Same shape as /chat — structured extraction is just a chat call with a responseSchema. */
-async function handleExtract(req: Request, env: Env, uid: string): Promise<Response> {
+async function handleExtract(req: Request, env: Env, uid: string, ctx: ExecutionContext): Promise<Response> {
   const body = (await req.json()) as {
     model: string;
     contents: unknown;
@@ -120,18 +127,7 @@ async function handleExtract(req: Request, env: Env, uid: string): Promise<Respo
     (result.usageMetadata?.candidatesTokenCount ?? 0) + (result.usageMetadata?.thoughtsTokenCount ?? 0);
   const costMinor = costMinorForChat(body.model, inputTokens, outputTokens);
 
-  try {
-    const { balanceMinor } = await deductFromWallet({
-      env,
-      uid,
-      costMinor,
-      ledger: { provider: 'gemini', model: body.model, kind: 'multimodal', costMinor },
-    });
-    return json({ result, balanceMinor });
-  } catch (e) {
-    if (e instanceof WalletEmptyError) return walletEmptyResponse(e.balanceMinor);
-    throw e;
-  }
+  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: 'multimodal', costMinor }, result, preflightBalance);
 }
 
 /**
@@ -143,7 +139,7 @@ async function handleExtract(req: Request, env: Env, uid: string): Promise<Respo
  * ₹20 allowance, not the security boundary (the balance check itself is
  * still fully server-side); revisit if this ever needs to be airtight.
  */
-async function handleSttBatch(req: Request, env: Env, uid: string): Promise<Response> {
+async function handleSttBatch(req: Request, env: Env, uid: string, ctx: ExecutionContext): Promise<Response> {
   const body = (await req.json()) as {
     audioBase64: string;
     mimeType: string;
@@ -182,18 +178,7 @@ async function handleSttBatch(req: Request, env: Env, uid: string): Promise<Resp
   const result = await sarvamRes.json();
   const costMinor = costMinorForSarvamStt(body.audioDurationMs);
 
-  try {
-    const { balanceMinor } = await deductFromWallet({
-      env,
-      uid,
-      costMinor,
-      ledger: { provider: 'sarvam', model, kind: 'stt', costMinor },
-    });
-    return json({ result, balanceMinor });
-  } catch (e) {
-    if (e instanceof WalletEmptyError) return walletEmptyResponse(e.balanceMinor);
-    throw e;
-  }
+  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'sarvam', model, kind: 'stt', costMinor }, result, preflightBalance);
 }
 
 export default {
@@ -205,6 +190,7 @@ export default {
     const isStream = url.pathname === '/stt-stream' || url.pathname === '/tts-stream';
     if (!isStream && req.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
 
+    const t0 = Date.now();
     let uid: string;
     try {
       uid = await verifyFirebaseIdToken(req.headers.get('Authorization'), env.FIREBASE_PROJECT_ID);
@@ -230,14 +216,26 @@ export default {
       console.error('rate limiter unavailable', String(e));
     }
 
+    const tAuth = Date.now() - t0;
     try {
+      const res = await route();
+      // Per-request timing in the logs: auth vs total (the rest is the
+      // balance read + provider call). Streaming routes log at upgrade time.
+      console.log(`timing ${url.pathname} status=${res.status} auth=${tAuth}ms total=${Date.now() - t0}ms`);
+      return res;
+    } catch (e) {
+      console.error('INTERNAL_ERROR', url.pathname, String(e), (e as Error)?.stack);
+      return json({ error: 'INTERNAL_ERROR', detail: String(e) }, 500);
+    }
+
+    async function route(): Promise<Response> {
       switch (url.pathname) {
         case '/chat':
-          return await handleChat(req, env, uid);
+          return await handleChat(req, env, uid, ctx);
         case '/extract':
-          return await handleExtract(req, env, uid);
+          return await handleExtract(req, env, uid, ctx);
         case '/stt-batch':
-          return await handleSttBatch(req, env, uid);
+          return await handleSttBatch(req, env, uid, ctx);
         case '/stt-stream':
           return await handleStream(req, env, uid, 'stt', ctx);
         case '/tts-stream':
@@ -245,9 +243,6 @@ export default {
         default:
           return json({ error: 'NOT_FOUND' }, 404);
       }
-    } catch (e) {
-      console.error('INTERNAL_ERROR', url.pathname, String(e), (e as Error)?.stack);
-      return json({ error: 'INTERNAL_ERROR', detail: String(e) }, 500);
     }
   },
 };

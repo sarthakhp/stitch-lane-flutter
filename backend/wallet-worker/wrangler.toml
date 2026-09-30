@@ -35,3 +35,9 @@ simple = { limit = 30, period = 60 }
 # inspected after the fact, not only via a live `wrangler tail`.
 [observability]
 enabled = true
+
+# Run the Worker near its backends (Firestore, Gemini, Sarvam) instead of
+# near the user: each request makes several serial calls to them, so short
+# backend round trips matter more than a short hop from the phone. Free.
+[placement]
+mode = "smart"

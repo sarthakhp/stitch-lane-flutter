@@ -159,14 +159,24 @@ class WalletWorkerClient {
     );
   }
 
+  DateTime? _appCheckRetryAt;
+
   Future<Map<String, String>> _authHeaders() async {
     final idToken = await _getIdToken();
     String? appCheck;
-    try {
-      appCheck = await FirebaseAppCheck.instance.getToken();
-    } catch (e) {
-      // Worker decides what a missing token means (monitor vs enforce).
-      AppLogger.warning('App Check token unavailable: $e');
+    final retryAt = _appCheckRetryAt;
+    if (retryAt == null || DateTime.now().isAfter(retryAt)) {
+      try {
+        // SDK caches valid tokens, so this is normally instant.
+        appCheck = await FirebaseAppCheck.instance.getToken();
+        _appCheckRetryAt = null;
+      } catch (e) {
+        // A failing App Check (not set up, unregistered debug device) costs a
+        // network round trip per AI call; back off instead of paying it on
+        // every request. The Worker decides what a missing token means.
+        _appCheckRetryAt = DateTime.now().add(const Duration(minutes: 10));
+        AppLogger.warning('App Check token unavailable, retry in 10 min: $e');
+      }
     }
     return {
       'Authorization': 'Bearer $idToken',
