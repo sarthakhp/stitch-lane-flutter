@@ -5,6 +5,10 @@ import { handleStream } from './stream';
 import { verifyAppCheckToken } from './verifyAppCheck';
 import { isKnownChatModel, costMinorForChat, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
 
+function url_path(req: Request): string {
+  return new URL(req.url).pathname;
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -48,7 +52,7 @@ async function handleChat(req: Request, env: Env, uid: string): Promise<Response
     },
   );
   if (!geminiRes.ok) {
-    return json({ error: 'PROVIDER_ERROR', detail: await geminiRes.text() }, 502);
+    { const detail = await geminiRes.text(); console.error('PROVIDER_ERROR', url_path(req), geminiRes.status, detail.slice(0, 2000)); return json({ error: 'PROVIDER_ERROR', status: geminiRes.status, detail }, 502); }
   }
   const result = (await geminiRes.json()) as {
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
@@ -105,7 +109,7 @@ async function handleExtract(req: Request, env: Env, uid: string): Promise<Respo
     },
   );
   if (!geminiRes.ok) {
-    return json({ error: 'PROVIDER_ERROR', detail: await geminiRes.text() }, 502);
+    { const detail = await geminiRes.text(); console.error('PROVIDER_ERROR', url_path(req), geminiRes.status, detail.slice(0, 2000)); return json({ error: 'PROVIDER_ERROR', status: geminiRes.status, detail }, 502); }
   }
   const result = (await geminiRes.json()) as {
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
@@ -173,7 +177,7 @@ async function handleSttBatch(req: Request, env: Env, uid: string): Promise<Resp
     body: form,
   });
   if (!sarvamRes.ok) {
-    return json({ error: 'PROVIDER_ERROR', detail: await sarvamRes.text() }, 502);
+    { const detail = await sarvamRes.text(); console.error('PROVIDER_ERROR', url_path(req), sarvamRes.status, detail.slice(0, 2000)); return json({ error: 'PROVIDER_ERROR', status: sarvamRes.status, detail }, 502); }
   }
   const result = await sarvamRes.json();
   const costMinor = costMinorForSarvamStt(body.audioDurationMs);
@@ -217,8 +221,14 @@ export default {
       }
     }
 
-    const { success } = await env.USER_LIMITER.limit({ key: uid });
-    if (!success) return json({ error: 'RATE_LIMITED' }, 429);
+    // Fail open if the binding is missing or errors: the wallet balance is
+    // still enforced, and a limiter outage must not take down every AI call.
+    try {
+      const { success } = await env.USER_LIMITER.limit({ key: uid });
+      if (!success) return json({ error: 'RATE_LIMITED' }, 429);
+    } catch (e) {
+      console.error('rate limiter unavailable', String(e));
+    }
 
     try {
       switch (url.pathname) {
@@ -236,6 +246,7 @@ export default {
           return json({ error: 'NOT_FOUND' }, 404);
       }
     } catch (e) {
+      console.error('INTERNAL_ERROR', url.pathname, String(e), (e as Error)?.stack);
       return json({ error: 'INTERNAL_ERROR', detail: String(e) }, 500);
     }
   },

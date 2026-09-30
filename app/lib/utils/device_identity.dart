@@ -1,32 +1,35 @@
-import 'package:device_info_plus/device_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
-/// Stable-ish per-install device identifier, used only to gate visibility of
-/// internal developer tooling (see [DevAccessService]) — not a security
-/// boundary and not used anywhere in business logic.
+/// Per-install identifier, used only to gate internal tester tooling (see
+/// [DevAccessService]) and label debug reports. Not a security boundary and
+/// not used in business logic.
 ///
-/// Resolved once and cached; changes only if the app is uninstalled or the
-/// device is factory reset.
+/// A random UUID generated on first use and kept in shared preferences. It
+/// was previously `androidInfo.id`, which is the Android *build* ID (e.g.
+/// "UKQ1.231108.001") and is shared by every phone on the same firmware, so
+/// it could not tell devices apart. Survives restarts and sign-outs; resets
+/// on uninstall or clearing app data.
 class DeviceIdentity {
   DeviceIdentity._();
 
+  static const _prefsKey = 'tester_device_id';
   static String? _cachedId;
 
-  /// Android ID on Android, identifierForVendor on iOS. Returns 'unknown' if
-  /// the platform plugin fails for any reason — callers should treat that as
-  /// "never matches an allowlist entry" rather than erroring.
+  /// Returns 'unknown' if storage fails; callers treat that as "never
+  /// matches an allowlist entry".
   static Future<String> getId() async {
     if (_cachedId != null) return _cachedId!;
-    final plugin = DeviceInfoPlugin();
     try {
-      final androidInfo = await plugin.androidInfo;
-      _cachedId = androidInfo.id;
-    } catch (_) {
-      try {
-        final iosInfo = await plugin.iosInfo;
-        _cachedId = iosInfo.identifierForVendor ?? 'unknown';
-      } catch (_) {
-        _cachedId = 'unknown';
+      final prefs = await SharedPreferences.getInstance();
+      var id = prefs.getString(_prefsKey);
+      if (id == null) {
+        id = const Uuid().v4();
+        await prefs.setString(_prefsKey, id);
       }
+      _cachedId = id;
+    } catch (_) {
+      _cachedId = 'unknown';
     }
     return _cachedId!;
   }

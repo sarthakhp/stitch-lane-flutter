@@ -29,3 +29,9 @@ APP_CHECK_MODE = "monitor"
 name = "USER_LIMITER"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
+
+
+# Keeps request logs in the Cloudflare dashboard (free) so failures can be
+# inspected after the fact, not only via a live `wrangler tail`.
+[observability]
+enabled = true
