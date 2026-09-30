@@ -3,7 +3,7 @@ import { verifyFirebaseIdToken } from './verifyToken';
 import { readBalance, deductFromWallet } from './firestore';
 import { handleStream } from './stream';
 import { verifyAppCheckToken } from './verifyAppCheck';
-import { isKnownChatModel, costMinorForChat, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
+import { isKnownChatModel, costMinorForGemini, type GeminiUsage, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
 
 /**
  * Responds as soon as the provider answers and does the wallet transaction
@@ -78,16 +78,10 @@ async function handleChat(req: Request, env: Env, uid: string, ctx: ExecutionCon
   if (!geminiRes.ok) {
     { const detail = await geminiRes.text(); console.error('PROVIDER_ERROR', url_path(req), geminiRes.status, detail.slice(0, 2000)); return json({ error: 'PROVIDER_ERROR', status: geminiRes.status, detail }, 502); }
   }
-  const result = (await geminiRes.json()) as {
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
-  };
-  const inputTokens = result.usageMetadata?.promptTokenCount ?? 0;
-  // Thinking tokens are billed as output but reported separately.
-  const outputTokens =
-    (result.usageMetadata?.candidatesTokenCount ?? 0) + (result.usageMetadata?.thoughtsTokenCount ?? 0);
-  const costMinor = costMinorForChat(body.model, inputTokens, outputTokens);
+  const result = (await geminiRes.json()) as { usageMetadata?: GeminiUsage };
+  const { costMinor, hasAudio } = costMinorForGemini(body.model, result.usageMetadata);
 
-  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: 'chat', costMinor }, result, preflightBalance);
+  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: hasAudio ? 'multimodal' : 'chat', costMinor }, result, preflightBalance);
 }
 
 /** Same shape as /chat — structured extraction is just a chat call with a responseSchema. */
@@ -118,16 +112,10 @@ async function handleExtract(req: Request, env: Env, uid: string, ctx: Execution
   if (!geminiRes.ok) {
     { const detail = await geminiRes.text(); console.error('PROVIDER_ERROR', url_path(req), geminiRes.status, detail.slice(0, 2000)); return json({ error: 'PROVIDER_ERROR', status: geminiRes.status, detail }, 502); }
   }
-  const result = (await geminiRes.json()) as {
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
-  };
-  const inputTokens = result.usageMetadata?.promptTokenCount ?? 0;
-  // Thinking tokens are billed as output but reported separately.
-  const outputTokens =
-    (result.usageMetadata?.candidatesTokenCount ?? 0) + (result.usageMetadata?.thoughtsTokenCount ?? 0);
-  const costMinor = costMinorForChat(body.model, inputTokens, outputTokens);
+  const result = (await geminiRes.json()) as { usageMetadata?: GeminiUsage };
+  const { costMinor, hasAudio } = costMinorForGemini(body.model, result.usageMetadata);
 
-  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: 'multimodal', costMinor }, result, preflightBalance);
+  return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: hasAudio ? 'multimodal' : 'chat', costMinor }, result, preflightBalance);
 }
 
 /**
