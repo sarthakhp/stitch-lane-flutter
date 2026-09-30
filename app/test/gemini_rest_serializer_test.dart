@@ -35,4 +35,11 @@ void main() {
     expect(toolParts, hasLength(2));
     expect(((toolParts.first as Map)['functionResponse'] as Map)['name'], 'find');
   });
+
+  test('thinking config matches model generation', () {
+    expect(GeminiRestSerializer.minimalThinkingConfig('gemini-3.5-flash-lite'),
+        {'thinkingLevel': 'minimal'});
+    expect(GeminiRestSerializer.minimalThinkingConfig('gemini-2.5-flash-lite'),
+        {'thinkingBudget': 0});
+  });
 }

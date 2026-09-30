@@ -101,15 +101,23 @@ class GeminiRestSerializer {
   /// Builds the generationConfig for a JSON-mode response with a schema.
   static Map<String, dynamic> jsonGenerationConfig({
     required Map<String, dynamic> responseSchema,
+    String? modelName,
     bool minimalThinking = true,
   }) {
     return {
       'responseMimeType': 'application/json',
       'responseSchema': responseSchema,
-      if (minimalThinking)
-        'thinkingConfig': {'thinkingBudget': 0},
+      if (minimalThinking) 'thinkingConfig': minimalThinkingConfig(modelName),
     };
   }
+
+  /// Gemini 3 models take `thinkingLevel`; gemini-3.5 rejects the older
+  /// `thinkingBudget: 0` with 400 INVALID_ARGUMENT. Same split as
+  /// GeminiService._buildGenerationConfig.
+  static Map<String, dynamic> minimalThinkingConfig(String? modelName) =>
+      (modelName ?? '').startsWith('gemini-3')
+          ? {'thinkingLevel': 'minimal'}
+          : {'thinkingBudget': 0};
 
   /// Parses a Gemini REST generateContent response and extracts the
   /// [AIChatMessage], mirroring what langchain_google does internally.

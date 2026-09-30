@@ -102,7 +102,10 @@ class AiGateway {
     final serializedTools = forceTextOnly ? null : (tools.isNotEmpty ? GeminiRestSerializer.serializeTools(tools) : null);
     final generationConfig = responseSchema == null
         ? null
-        : GeminiRestSerializer.jsonGenerationConfig(responseSchema: responseSchema);
+        : GeminiRestSerializer.jsonGenerationConfig(
+            responseSchema: responseSchema,
+            modelName: modelName,
+          );
 
     final request = WorkerChatRequest(
       model: modelName,
