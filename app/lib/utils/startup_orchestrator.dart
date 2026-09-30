@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/services/ai_gateway/ai_kill_switch.dart';
 import '../domain/services/auth_service.dart';
 import '../domain/services/dev_access_service.dart';
+import '../domain/services/min_version_service.dart';
 import '../domain/services/notification_service.dart';
 import '../firebase_options.dart';
 import 'app_logger.dart';
@@ -82,6 +83,9 @@ class StartupOrchestrator {
       // Start listening for the developer-tools device allowlist. Fails
       // closed (Developer section stays hidden) — see DevAccessService.
       DevAccessService.listen();
+
+      // Remote minimum build (force update). Fails open — see MinVersionService.
+      MinVersionService.listen();
     } catch (e) {
       AppLogger.error('StartupOrchestrator: Firebase init failed', e);
       rethrow;

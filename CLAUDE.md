@@ -5,7 +5,7 @@ In progress, phased. Plan: `WALLET_BILLING_IMPLEMENTATION_PLAN.md` (full design)
 
 - **Backend**: `backend/wallet-worker/` — a free Cloudflare Worker (no card needed, unlike Firebase Cloud Functions which requires the paid Blaze plan). It holds the real Gemini/Sarvam API keys and is the *only* thing allowed to write wallet balances; the Flutter app can only read. See its `README.md` for setup/deploy.
 - **Firestore**: `wallets/{uid}` + `wallets/{uid}/usage_ledger/**`, read-only for the owner (rules in `firestore.rules`), write-only via the Worker's service account (bypasses rules). Firestore itself stays on the free Spark plan.
-- **Status as of 2026-09-30**: Phases 1-3 done. Worker deployed at `https://stitch-genie-wallet.sarthakpatel2002-61e.workers.dev` (redeploy: `cd backend/wallet-worker && npx wrangler deploy`). Every AI call goes through it: `/chat` (assistant chat, order creator agent, and all of `GeminiService`: transcription, formatting, structured extraction), `/stt-batch` (Sarvam batch), `/stt-stream` + `/tts-stream` (metered WebSocket relays to Sarvam). The app bundles no API keys; `.env`/`flutter_dotenv` are gone. Phase 4 (wallet UI) not started.
+- **Status as of 2026-09-30**: Phases 1-3 done. Worker deployed at `https://stitch-genie-wallet.sarthakpatel2002-61e.workers.dev` (redeploy: `cd backend/wallet-worker && npx wrangler deploy`). Every AI call goes through it: `/chat` (assistant chat, order creator agent, and all of `GeminiService`: transcription, formatting, structured extraction), `/stt-batch` (Sarvam batch), `/stt-stream` + `/tts-stream` (metered WebSocket relays to Sarvam). The app bundles no API keys; `.env`/`flutter_dotenv` are gone. Phase 4 (wallet UI) done: `WalletState` + `WalletGuard` + `WalletBalanceChip`.
 - **Don't re-derive the "why not Cloud Functions / why Cloudflare" reasoning** — it's in the plan file already: Cloud Functions requires a card on file even to stay free; Cloudflare Workers doesn't.
 
 <!-- Don't break existing functionality -->
@@ -39,7 +39,9 @@ Current status: published to the **internal testing** track only, not yet in clo
 
 Gotchas already hit once — don't rediscover these:
 
-- **Play Console wants an `.aab` (App Bundle), not `.apk`**, for any track. CI (`.github/workflows/build-release-apk.yml`) still only builds/publishes APKs to GitHub Releases (fine for ad-hoc sharing); a separate local `flutter build appbundle --release` is needed for Play uploads.
+- **CI (`.github/workflows/build-release-apk.yml`) builds APKs + the `.aab`** on every push to main (Play only accepts the `.aab`). versionCode is set by CI as `run_number + 100`; don't hand-bump the `+N` in pubspec for Play uploads. CI's Flutter version is pinned and must match local `flutter --version`.
+- **Force update**: set `app_config/min_version { minBuild: <versionCode>, message? }` in Firestore; builds below it show a blocking "Update required" screen (`MinVersionService`, fails open).
+- **Tester debug button**: add a device's ID (long-press "Stitch Genie" at the bottom of Settings) to `app_config/dev_devices.allowedDeviceIds`.
 - **Play App Signing re-signs the app with its own certificate**, distinct from the upload keystore CI signs with. Any Gemini API key restriction by Android app (package + SHA-1) needs **both** SHA-1 fingerprints added — the upload key's (Cloud Console → get it via `keytool` against the CI keystore) and the Play App Signing key's (Play Console → Protected with Play → Play Store protection → Manage Play app signing). Missing the second one breaks the app for anyone who installed through Play, while local/CI-signed builds still work — a confusing partial failure if you don't know to check both.
 - **Firebase Crashlytics Gradle plugin 3.x requires `google-services` plugin ≥4.4.1** — bumping `firebase_crashlytics` without checking `android/settings.gradle`'s pinned `com.google.gms.google-services` version breaks the AAB/APK build with an opaque R8/task-graph error.
 
