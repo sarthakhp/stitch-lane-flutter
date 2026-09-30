@@ -8,6 +8,7 @@ import '../domain/domain.dart';
 import '../presentation/presentation.dart';
 import '../presentation/widgets/confirmation_dialog.dart';
 import 'customer_form_screen.dart';
+import '../presentation/widgets/wallet/wallet_balance_chip.dart';
 
 /// AI-driven order creator. Tailor picks a customer, voice-dumps everything
 /// about a multi-item visit, the agent proposes structured orders +
@@ -130,6 +131,7 @@ class _OrderCreatorScreenState extends State<OrderCreatorScreen> {
             appBar: CustomAppBar(
               title: const Text('Create orders'),
               actions: [
+                const Center(child: WalletBalanceChip()),
                 TextButton(
                   onPressed: _controller.isAgentBusy
                       ? null

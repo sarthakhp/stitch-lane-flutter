@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../config/app_config.dart';
+import '../../../domain/state/wallet_state.dart';
 
 /// Text-mode bar with mic + text field + send button. The mic is purely a
 /// trigger — callers wire it however they want (inline voice swap via
@@ -34,6 +36,9 @@ class AiInputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    // Allowance used up: disable up front instead of letting a send bounce.
+    final outOfFunds = context.select<WalletState, bool>((w) => w.isEmpty);
+    final disabled = isLoading || outOfFunds;
     return Container(
       padding: EdgeInsets.only(
         left: AppConfig.spacing12,
@@ -55,7 +60,7 @@ class AiInputBar extends StatelessWidget {
       child: Row(
         children: [
           _MicButton(
-            onTap: isLoading ? null : onMicTap,
+            onTap: disabled ? null : onMicTap,
             colorScheme: colorScheme,
           ),
           const SizedBox(width: AppConfig.spacing4),
@@ -63,7 +68,8 @@ class AiInputBar extends StatelessWidget {
             child: TextField(
               controller: controller,
               decoration: InputDecoration(
-                hintText: hintText,
+                hintText:
+                    outOfFunds ? 'Monthly AI allowance used up' : hintText,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(24),
                   borderSide: BorderSide.none,
@@ -77,13 +83,13 @@ class AiInputBar extends StatelessWidget {
               ),
               textInputAction: TextInputAction.send,
               onSubmitted: onSend,
-              enabled: !isLoading,
+              enabled: !disabled,
               maxLines: null,
             ),
           ),
           const SizedBox(width: AppConfig.spacing4),
           IconButton.filled(
-            onPressed: isLoading ? null : () => onSend(controller.text),
+            onPressed: disabled ? null : () => onSend(controller.text),
             icon: const Icon(Icons.send),
           ),
         ],

@@ -21,6 +21,7 @@ import 'widgets/ai/action/ai_proposed_action_card.dart';
 import 'widgets/ai/ai_message_bubble.dart';
 import 'widgets/ai/ai_typing_indicator.dart';
 import 'widgets/ai/ai_welcome_view.dart';
+import '../presentation/widgets/wallet/wallet_balance_chip.dart';
 
 class AiAssistantScreen extends StatefulWidget {
   /// When true the chat opens with the mic already listening. Used by the
@@ -275,6 +276,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       appBar: CustomAppBar(
         title: const Text('Stitch Genie'),
         actions: [
+          const Center(child: WalletBalanceChip()),
           if (_messages.isNotEmpty)
             IconButton(
               onPressed: _isLoading ? null : _startNewChat,

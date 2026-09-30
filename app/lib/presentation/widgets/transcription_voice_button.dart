@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../config/app_config.dart';
+import '../wallet_guard.dart';
 import 'recording_dialog.dart';
 
 class TranscriptionVoiceButton extends StatelessWidget {
@@ -13,6 +14,7 @@ class TranscriptionVoiceButton extends StatelessWidget {
   });
 
   Future<void> _onTap(BuildContext context) async {
+    if (!WalletGuard.ensureFunds(context)) return;
     final audioFilePath = await RecordingDialog.show(context);
     onRecordingComplete(audioFilePath);
   }

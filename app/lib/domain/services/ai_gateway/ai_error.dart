@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 
 import '../connectivity/connectivity_service.dart';
+import '../../state/wallet_state.dart';
 import 'wallet_worker_client.dart';
 
 /// Converts any exception thrown by an AI / transcription call — Gemini (via
@@ -14,8 +15,7 @@ import 'wallet_worker_client.dart';
 /// leaking raw strings like `RateLimitException(429): ...` to the tailor.
 String describeAiError(Object error) {
   if (error is WalletEmptyException) {
-    return "You've used this month's free AI allowance. It resets on the "
-        '1st of next month.';
+    return WalletState.emptyMessage;
   }
   if (error is AiRateLimitedException) {
     return 'Too many AI requests in a short time. Please wait a minute and '

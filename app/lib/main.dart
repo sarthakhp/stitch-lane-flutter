@@ -13,6 +13,7 @@ import 'screens/app_root.dart';
 import 'utils/app_logger.dart';
 import 'utils/startup_tracker.dart';
 import 'utils/startup_orchestrator.dart';
+import 'domain/state/wallet_state.dart';
 
 final RouteObserver<PageRoute> routeObserver = RouteObserver<PageRoute>();
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -95,6 +96,8 @@ class StitchGenieApp extends StatelessWidget {
         // Single source of truth for auth (lazy: first read by the gate, which
         // runs after Firebase is initialized).
         ChangeNotifierProvider(create: (_) => AuthController()),
+        // Lazy: first read happens on an AI screen, after Firebase is ready.
+        ChangeNotifierProvider(create: (_) => WalletState()),
         ChangeNotifierProvider(create: (_) => BackupState()),
         ChangeNotifierProvider(create: (_) => CustomerState()),
         Provider<CustomerRepository>(

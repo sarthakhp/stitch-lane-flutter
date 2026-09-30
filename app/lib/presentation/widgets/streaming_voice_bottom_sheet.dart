@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../connectivity_guard.dart';
+import '../wallet_guard.dart';
 import 'streaming_voice_input.dart';
 
 class StreamingVoiceBottomSheet {
@@ -18,6 +19,7 @@ class StreamingVoiceBottomSheet {
     // offline. Gating here, the single shared entry point, means the user
     // learns they're offline BEFORE recording a whole message rather than
     // after tapping Done.
+    if (!WalletGuard.ensureFunds(context)) return null;
     final online = await ConnectivityGuard.ensureOnline(context);
     if (!online || !context.mounted) return null;
 
