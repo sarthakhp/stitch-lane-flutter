@@ -124,6 +124,13 @@ class _CustomerDetailViewState extends State<CustomerDetailView> {
               title: customer.name,
               leading: widget.leading,
               actions: [
+                IconButton(
+                  icon: const Icon(Icons.mic_none),
+                  tooltip: 'Ask Genie about ${customer.name}',
+                  onPressed: () => context
+                      .read<MainShellState>()
+                      .switchToAiTab(startVoice: true, focus: customer),
+                ),
                 WriterOnly(
                   child: IconButton(
                     icon: const Icon(Icons.edit),

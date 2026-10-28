@@ -18,6 +18,7 @@ import '../domain/services/ai_chat_service.dart';
 import '../domain/services/tts_service.dart';
 import '../domain/state/customer_state.dart';
 import '../domain/state/measurement_state.dart';
+import '../domain/state/main_shell_state.dart';
 import '../domain/state/order_state.dart';
 import '../domain/state/settings_state.dart';
 import '../domain/state/sync_state.dart';
@@ -116,13 +117,17 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
 
     final settings = context.read<SettingsState>().settings;
     final canWrite = context.read<SyncState>().canWrite;
+    final focus = context.read<MainShellState>().aiFocus;
     final response = await _chatService.sendMessage(
       trimmed,
       customerRepo: context.read<CustomerRepository>(),
       orderRepo: context.read<OrderRepository>(),
       modelName: settings.aiChatModel,
       canWrite: canWrite,
-      screen: 'the assistant chat',
+      screen: focus == null
+          ? 'the assistant chat'
+          : 'the assistant chat, opened from ${focus.name}\'s page',
+      focusCustomer: focus,
     );
 
     if (mounted) {
@@ -289,6 +294,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   Future<void> _startNewChat() async {
+    context.read<MainShellState>().clearAiFocus();
     await _ttsService.stop();
     await _chatService.clearChat();
     if (mounted) {
@@ -346,6 +352,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
                 : _buildMessageList(context),
           ),
           _buildTokenUsage(context),
+          _buildFocusChip(context),
           AiInputArea(
             key: ValueKey('ai_input_$_voiceKick'),
             controller: _inputController,
@@ -355,6 +362,25 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
             active: widget.active,
           ),
         ],
+      ),
+    );
+  }
+
+  /// "About: Priya Shah ✕" above the input, so it is clear who "her" means
+  /// and one tap lets go of it.
+  Widget _buildFocusChip(BuildContext context) {
+    final focus = context.watch<MainShellState>().aiFocus;
+    if (focus == null) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppConfig.spacing12),
+        child: InputChip(
+          avatar: const Icon(Icons.person_outline, size: 16),
+          label: Text('About ${focus.name}'),
+          visualDensity: VisualDensity.compact,
+          onDeleted: context.read<MainShellState>().clearAiFocus,
+        ),
       ),
     );
   }

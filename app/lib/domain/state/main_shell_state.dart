@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../backend/models/customer.dart';
 import '../models/filter_preset.dart';
 import '../models/customer_filter_preset.dart';
 
@@ -15,6 +16,7 @@ class MainShellState extends ChangeNotifier {
   FilterPreset? _pendingOrdersFilter;
   CustomerFilterPreset? _pendingCustomersFilter;
   bool _pendingAiVoice = false;
+  Customer? _aiFocus;
 
   /// Tabs we've navigated away from, in visit order. [popTab] walks this.
   final List<int> _tabHistory = [];
@@ -57,8 +59,20 @@ class MainShellState extends ChangeNotifier {
     _select(2);
   }
 
-  void switchToAiTab({bool startVoice = false}) {
+  /// The customer the assistant is currently "about": set when the user asks
+  /// from a customer's page so "her" and "this order" resolve to them. It
+  /// stays until the chat is cleared or another customer replaces it.
+  Customer? get aiFocus => _aiFocus;
+
+  void clearAiFocus() {
+    if (_aiFocus == null) return;
+    _aiFocus = null;
+    notifyListeners();
+  }
+
+  void switchToAiTab({bool startVoice = false, Customer? focus}) {
     _pendingAiVoice = startVoice;
+    if (focus != null) _aiFocus = focus;
     _select(3);
   }
 
