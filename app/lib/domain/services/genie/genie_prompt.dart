@@ -23,6 +23,9 @@ class GenieContext {
   /// Languages the user mixes, e.g. "Gujarati and English".
   final String? languageNames;
 
+  /// Customers this message probably refers to, with their open orders.
+  final List<GenieCandidate> candidates;
+
   /// Earlier turns of this chat, already formatted.
   final String? historyText;
 
@@ -32,6 +35,7 @@ class GenieContext {
     this.screen,
     this.focusCustomer,
     this.languageNames,
+    this.candidates = const [],
     this.historyText,
   });
 }
@@ -44,31 +48,19 @@ class GeniePrompt {
       '(${d.year.toString().padLeft(4, '0')}-'
       '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')})';
 
-  static String build(
-    GenieContext ctx,
+  /// Stable part: role, rules and the loaded skills. Kept free of anything
+  /// that changes per message so the provider can cache it.
+  static String buildSystem(
     GenieSkillSet skills, {
     required bool canWrite,
+    String? languageNames,
   }) {
     final b = StringBuffer()
       ..writeln('You are Stitch Genie, the assistant inside a tailoring '
           'shop\'s app. The person talking to you is the shop owner, busy at '
           'the counter. Be quick and useful: do the task, do not lecture.')
       ..writeln()
-      ..writeln('Today: ${todayLabel(ctx.now)}.')
-      ..writeln(_shopLine(ctx.shop));
-    if (ctx.screen != null) b.writeln('She is on: ${ctx.screen}.');
-    final focus = ctx.focusCustomer;
-    if (focus != null) {
-      b.writeln('Open on screen: customer "${focus.name}" (id ${focus.id}). '
-          '"Her", "him", "this customer" mean this person unless she names '
-          'someone else.');
-    }
-    if (ctx.shop.recentCustomers.isNotEmpty) {
-      b.writeln('Recent customers: ${ctx.shop.recentCustomers.map((c) => '${c.name} (id ${c.id})').join('; ')}.');
-    }
-    b
-      ..writeln()
-      ..writeln(_basics(ctx.languageNames))
+      ..writeln(_basics(languageNames))
       ..writeln()
       ..writeln(canWrite ? _writerRules : _readerRules);
 
@@ -90,6 +82,28 @@ class GeniePrompt {
     b
       ..writeln()
       ..writeln(_output);
+    return b.toString().trimRight();
+  }
+
+  /// Live facts, sent at the top of the user's message rather than in the
+  /// system prompt: models act on what sits next to the request, and this
+  /// changes every turn anyway.
+  static String buildLiveData(GenieContext ctx) {
+    final b = StringBuffer()
+      ..writeln('[LIVE SHOP DATA: exact and current, use it before any tool]')
+      ..writeln('Today: ${todayLabel(ctx.now)}.')
+      ..writeln(_shopLine(ctx.shop));
+    if (ctx.screen != null) b.writeln('She is on: ${ctx.screen}.');
+    final focus = ctx.focusCustomer;
+    if (focus != null) {
+      b.writeln('Open on screen: customer "${focus.name}" (id ${focus.id}). '
+          '"Her", "him", "this customer" mean this person unless she names '
+          'someone else.');
+    }
+    if (ctx.shop.recentCustomers.isNotEmpty) {
+      b.writeln('Recent customers: ${ctx.shop.recentCustomers.map((c) => '${c.name} (id ${c.id})').join('; ')}.');
+    }
+    if (ctx.candidates.isNotEmpty) b.write(_candidateBlock(ctx.candidates));
     if (ctx.historyText != null) {
       b
         ..writeln()
@@ -99,6 +113,29 @@ class GeniePrompt {
     return b.toString().trimRight();
   }
 
+  static String _candidateBlock(List<GenieCandidate> candidates) {
+    final b = StringBuffer()
+      ..writeln()
+      ..writeln('Customers this message may mean (ids are exact; do not '
+          'search for them again):');
+    for (final c in candidates) {
+      b.writeln('- ${c.customer.name} · id ${c.customer.id}'
+          '${c.customer.phone == null ? '' : ' · ${c.customer.phone}'}');
+      if (c.orders.isEmpty) {
+        b.writeln('    no open or unpaid orders');
+      }
+      for (final o in c.orders) {
+        final value = o['value'];
+        final owed = o['outstanding'];
+        b.writeln('    ${o['title'] ?? 'Order'} · ${o['status']} · due '
+            '${o['due_date']} · ${value == null ? 'price not set' : '₹$value'}'
+            '${(owed is num && owed > 0) ? ' (₹$owed unpaid)' : ''}'
+            ' · order ${o['id']}');
+      }
+    }
+    return b.toString();
+  }
+
   static String _shopLine(GenieShopSnapshot s) {
     final parts = <String>[
       '${s.dueToday} due today',
@@ -106,15 +143,21 @@ class GeniePrompt {
       '${s.readyToCollect} ready to collect',
       '₹${s.unpaidTotal} unpaid in total',
     ];
-    return 'Shop right now: ${parts.join(', ')}. (Use these numbers directly '
-        'for simple questions; call a tool for details.)';
+    return 'Shop right now: ${parts.join(', ')}. For "how many due today / '
+        'overdue / ready" or the unpaid total, answer from these numbers with '
+        'NO tool call.';
   }
 
   static String _basics(String? languages) => '''
 HOW TO WORK
-- Look things up with tools instead of guessing. Tool results come back in
-  TOON format (rows[N]{cols}: val1,val2,...). Never invent customers, orders,
-  ids, prices or dates.
+- Answer straight away, with no tool, whenever the answer is already in the
+  LIVE SHOP DATA at the top of her message: the shop numbers, the customers
+  and orders listed there, or the open customer.
+- Otherwise look things up with tools instead of guessing, but be economical: use what
+  you were already given above, make the fewest calls that answer the
+  request, never repeat a call, and do not double-check a result with a
+  second tool. Tool results come back in TOON format (rows[N]{cols}:
+  val1,val2,...). Never invent customers, orders, ids, prices or dates.
 - Money: an order with no price is "price not set" and is left out of earnings
   and outstanding. "Paid" and "outstanding" are already computed by the tools;
   trust them. status: pending = in progress, ready = ready to collect, done =
@@ -131,7 +174,9 @@ HOW TO WORK
 CHANGES
 You never write to the database. A change happens only when you call a
 propose_* tool; the user then taps Confirm on a card. Never say a change is
-done: say it is ready for her to confirm.''';
+done: say it is ready for her to confirm.
+Do exactly what was asked, nothing more. "Tell Meena her suit is ready" is a
+message to send, not a request to mark the order ready.''';
 
   static const _readerRules = '''
 READ-ONLY DEVICE

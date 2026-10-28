@@ -211,17 +211,19 @@ draft_message prepares a WhatsApp message; the user taps to open WhatsApp and
 presses send herself. Keep it short, polite and specific (order, amount,
 pickup). Write it in the language the customer is likely to read: if unsure,
 use the language the user spoke to you. Never promise dates or prices that are
-not in the data. Only message one customer per call.''',
+not in the data. Only message one customer per call.
+A message about an order's state ("tell her it is ready") is ONLY a message:
+do not also change the order's status or anything else unless she asks.
+If drafting fails (no phone number), say so plainly and stop.''',
   );
 
   static final _analytics = GenieSkill(
     id: 'analytics',
     summary: 'unusual reports and totals that need a custom database query',
     triggers: [
-      _re(r'\b(report|total|how many|how much|average|compare|trend|best|'
-          r'worst|most|least|top|per month|monthly|weekly|last year|'
-          r'this year|statistics|stats|count)\b'),
-      _re(r'\b(kitne|kitna|kul|sabse|average|hisab|hisaab)\b'),
+      _re(r'\b(report|average|compare|comparison|trend|best|worst|most|least|'
+          r'top|per month|monthly|weekly|last year|statistics|stats|breakdown)\b'),
+      _re(r'\b(sabse|hisab|hisaab)\b'),
     ],
     tools: {AiQueryToolNames.runSql},
     instructions: '''

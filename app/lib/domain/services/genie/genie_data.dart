@@ -1,5 +1,6 @@
 import '../../../backend/database/sqlite_database.dart';
 import '../ai_query/ai_query_sql.dart';
+import 'name_matcher.dart';
 
 /// A customer as the agent needs to see them.
 class GenieCustomer {
@@ -7,6 +8,17 @@ class GenieCustomer {
   final String name;
   final String? phone;
   const GenieCustomer({required this.id, required this.name, this.phone});
+}
+
+/// A customer the message probably refers to, with their open orders, so the
+/// model can act without searching first.
+class GenieCandidate {
+  final GenieCustomer customer;
+
+  /// Orders not yet collected or not fully paid: id, title, status, due_date,
+  /// value, outstanding.
+  final List<Map<String, dynamic>> orders;
+  const GenieCandidate(this.customer, this.orders);
 }
 
 /// Counts shown to the model on every turn so common questions
@@ -45,6 +57,11 @@ abstract class GenieData {
   Future<Map<String, dynamic>?> orderDetails(String orderId);
 
   Future<GenieShopSnapshot> snapshot(DateTime now);
+
+  /// Saved customers whose names fit [text] (plus [alsoId], e.g. the customer
+  /// on screen), best match first, at most [limit].
+  Future<List<GenieCandidate>> candidates(String text,
+      {String? alsoId, int limit = 4});
 }
 
 class SqliteGenieData implements GenieData {
@@ -117,6 +134,47 @@ class SqliteGenieData implements GenieData {
       unpaidTotal: n('unpaid'),
       recentCustomers: recent.map(_customer).toList(),
     );
+  }
+
+  @override
+  Future<List<GenieCandidate>> candidates(String text,
+      {String? alsoId, int limit = 4}) async {
+    final tokens = NameMatcher.tokens(text);
+    if (tokens.isEmpty && alsoId == null) return const [];
+
+    final rows = await SqliteDatabase.rawQuery(
+        'SELECT id, name, phone_number FROM customers');
+    final scored = <(GenieCustomer, int)>[];
+    for (final r in rows) {
+      final c = _customer(r);
+      final score = NameMatcher.score(tokens, c.name);
+      if (score > 0 || c.id == alsoId) scored.add((c, c.id == alsoId ? 99 : score));
+    }
+    if (scored.isEmpty) return const [];
+    scored.sort((a, b) {
+      final byScore = b.$2.compareTo(a.$2);
+      return byScore != 0 ? byScore : a.$1.name.compareTo(b.$1.name);
+    });
+    // A full name ("priya shah") settles it; one shared first name does not.
+    final best = scored.first.$2;
+    final keep = scored
+        .where((e) => best >= 2 ? e.$2 >= 2 || e.$1.id == alsoId : true)
+        .take(limit)
+        .toList();
+
+    final out = <GenieCandidate>[];
+    for (final (customer, _) in keep) {
+      final orders = await SqliteDatabase.rawQuery('''
+        SELECT o.id, o.title, o.status, substr(o.due_date,1,10) AS due_date,
+               o.value, ${AiQuerySql.outstanding} AS outstanding
+        FROM orders o
+        WHERE o.customer_id = ?
+          AND (o.status != 'done' OR ${AiQuerySql.outstanding} > 0)
+        ORDER BY o.due_date LIMIT 8
+      ''', [customer.id]);
+      out.add(GenieCandidate(customer, orders));
+    }
+    return out;
   }
 
   static GenieCustomer _customer(Map<String, Object?> r) => GenieCustomer(

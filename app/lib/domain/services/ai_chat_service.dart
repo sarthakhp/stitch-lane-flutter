@@ -1,5 +1,4 @@
-import 'package:langchain/langchain.dart';
-import 'package:langchain_google/langchain_google.dart';
+import 'package:langchain_google/langchain_google.dart' show clearThoughtSignatureCache;
 import '../../backend/backend.dart';
 import '../../utils/app_logger.dart';
 import 'ai_action/proposed_action.dart';
@@ -8,7 +7,9 @@ import 'ai_gateway/wallet_worker_client.dart';
 import 'ai_chat_config.dart';
 import 'ai_chat_history.dart';
 import 'ai_chat_models.dart';
-import 'ai_executor.dart';
+import 'genie/genie_agent.dart';
+import 'genie/genie_data.dart';
+import 'genie/genie_model.dart';
 
 class AiChatService {
   List<ChatExchange> _exchanges = [];
@@ -62,26 +63,30 @@ class AiChatService {
     required OrderRepository orderRepo,
     String modelName = defaultAiChatModel,
     bool canWrite = true,
+    String? screen,
+    Customer? focusCustomer,
+    String? languageNames,
+    GenieData data = const SqliteGenieData(),
   }) async {
-
-    var systemPrompt = buildAiSystemPrompt(canWrite: canWrite);
-    final historyText = AiChatHistory.buildHistoryText(_exchanges);
-    if (historyText != null) {
-      systemPrompt += '\n\nConversation history:\n$historyText';
-    }
-    final history = <ChatMessage>[
-      ChatMessage.system(systemPrompt),
-      ChatMessage.humanText(userMessage),
-    ];
-
     try {
-      final result = await AiExecutor.runViaWorker(
-        history,
-        modelName: modelName,
-        tools: canWrite ? aiTools : aiReadOnlyTools,
-        responseSchema: aiResponseSchema,
-        systemPrompt: systemPrompt,
+      final agent = GenieAgent(
+        model: GatewayGenieModel(modelName: modelName),
+        data: data,
       );
+      final result = await agent.run(GenieRequest(
+        userMessage: userMessage,
+        canWrite: canWrite,
+        screen: screen,
+        focusCustomer: focusCustomer == null
+            ? null
+            : GenieCustomer(
+                id: focusCustomer.id,
+                name: focusCustomer.name,
+                phone: focusCustomer.phoneNumber,
+              ),
+        languageNames: languageNames,
+        historyText: AiChatHistory.buildHistoryText(_exchanges),
+      ));
 
       final enriched = await _enrichComponents(
         result.uiComponents,
@@ -210,6 +215,11 @@ class AiChatService {
   ) async {
     final enriched = <ProposedAction>[];
     for (final action in actions) {
+      // Standalone actions carry their own display data; no orders to resolve.
+      if (action.isStandalone) {
+        enriched.add(action);
+        continue;
+      }
       final candidates = <ActionCandidate>[];
       for (final orderId in action.candidateOrderIds) {
         try {

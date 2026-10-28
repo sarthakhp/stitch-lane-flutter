@@ -472,8 +472,9 @@ class GenieStageTools {
       final phone = customer.phone?.trim() ?? '';
       if (phone.isEmpty) {
         return GenieToolResult.error(
-            '${customer.name} has no phone number saved. Tell the user and '
-            'offer to add the number.');
+            '${customer.name} has no phone number saved, so nothing can be '
+            'drafted. Tell the user plainly and stop; do not stage anything '
+            'else.');
       }
       return GenieToolResult(
         _staged(),

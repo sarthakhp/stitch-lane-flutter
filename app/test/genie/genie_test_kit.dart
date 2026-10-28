@@ -104,6 +104,10 @@ class RecordedRequest {
 
   String get systemPrompt => (messages.first as SystemChatMessage).content;
 
+  /// The user's first message as the model saw it: live shop data, then hers.
+  String get firstUserText =>
+      messages.whereType<HumanChatMessage>().first.contentAsString;
+
   /// Text of every tool message sent on this request.
   List<String> get toolResults => [
         for (final m in messages)
@@ -185,7 +189,7 @@ class TestShop {
         now: () => genieToday,
       );
 
-  GenieAgent agent(ScriptedModel model, {int maxModelCalls = 8}) => GenieAgent(
+  GenieAgent agent(GenieModel model, {int maxModelCalls = 8}) => GenieAgent(
         model: model,
         data: const SqliteGenieData(),
         now: () => genieToday,

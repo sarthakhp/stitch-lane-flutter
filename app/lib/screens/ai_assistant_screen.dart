@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../backend/backend.dart';
 import '../config/app_config.dart';
 import '../constants/app_constants.dart';
 import '../domain/services/ai_action/ai_action_runner.dart';
 import '../domain/services/ai_action/action_labels.dart';
 import '../domain/services/ai_action/proposed_action.dart';
+import '../domain/services/ai_action/standalone_action_runner.dart';
+import '../domain/services/ai_action/whatsapp_link.dart';
 import '../domain/services/ai_gateway/pricing.dart';
 import '../domain/services/recordings/recording_metadata.dart';
 import '../domain/services/recordings/recording_store.dart';
@@ -13,11 +16,14 @@ import '../domain/services/ai_gateway/usage_event.dart';
 import '../domain/services/ai_chat_models.dart';
 import '../domain/services/ai_chat_service.dart';
 import '../domain/services/tts_service.dart';
+import '../domain/state/customer_state.dart';
+import '../domain/state/measurement_state.dart';
 import '../domain/state/order_state.dart';
 import '../domain/state/settings_state.dart';
 import '../domain/state/sync_state.dart';
 import '../presentation/presentation.dart';
 import 'widgets/ai/action/ai_proposed_action_card.dart';
+import 'widgets/ai/action/ai_standalone_action_card.dart';
 import 'widgets/ai/ai_message_bubble.dart';
 import 'widgets/ai/ai_typing_indicator.dart';
 import 'widgets/ai/ai_welcome_view.dart';
@@ -116,6 +122,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       orderRepo: context.read<OrderRepository>(),
       modelName: settings.aiChatModel,
       canWrite: canWrite,
+      screen: 'the assistant chat',
     );
 
     if (mounted) {
@@ -189,6 +196,50 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
 
     if (mounted && wasVoice && result.ok) {
       _ttsService.speak(result.message, speaker: ttsSpeaker);
+    }
+  }
+
+  /// Confirms a standalone action (new orders, measurements, customer,
+  /// WhatsApp draft). [edited] carries anything the user changed on the card.
+  Future<void> _confirmStandalone(int messageIndex, ProposedAction edited) async {
+    final deps = StandaloneActionDeps(
+      customerState: context.read<CustomerState>(),
+      customerRepo: context.read<CustomerRepository>(),
+      orderState: context.read<OrderState>(),
+      orderRepo: context.read<OrderRepository>(),
+      measurementState: context.read<MeasurementState>(),
+      measurementRepo: context.read<MeasurementRepository>(),
+    );
+
+    final ActionResult result;
+    if (edited.kind == ProposedActionKind.sendMessage) {
+      result = await _openWhatsApp(edited);
+    } else {
+      result = await StandaloneActionRunner.run(edited, deps);
+    }
+    final status = result.ok ? ActionStatus.done : ActionStatus.failed;
+    _applyActionOutcome(messageIndex, edited.id, status, result.message,
+        executedOrderIds: result.executedOrderIds);
+    await _chatService.updateActionOutcome(edited.id, status,
+        resultMessage: result.message,
+        executedOrderIds: result.executedOrderIds);
+  }
+
+  Future<ActionResult> _openWhatsApp(ProposedAction action) async {
+    final uri = WhatsAppLink.build(
+      action.params['phone'] as String? ?? '',
+      action.params['message'] as String? ?? '',
+    );
+    if (uri == null) {
+      return const ActionResult(false, 'That phone number does not look right.');
+    }
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return opened
+          ? ActionResult(true, 'Opened WhatsApp for ${action.params['customerName']}.')
+          : const ActionResult(false, 'Could not open WhatsApp.');
+    } catch (_) {
+      return const ActionResult(false, 'Could not open WhatsApp.');
     }
   }
 
@@ -330,14 +381,22 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
                 children: [
                   bubble,
                   for (final action in message.proposedActions)
-                    AiProposedActionCard(
-                      key: ValueKey(action.id),
-                      action: action,
-                      onConfirm: (a, orderIds) =>
-                          _confirmAction(index, a, orderIds),
-                      onCancel: (a) => _cancelAction(index, a),
-                      onOpen: _openOrder,
-                    ),
+                    action.isStandalone
+                        ? AiStandaloneActionCard(
+                            key: ValueKey(action.id),
+                            action: action,
+                            onConfirm: (edited) =>
+                                _confirmStandalone(index, edited),
+                            onCancel: (a) => _cancelAction(index, a),
+                          )
+                        : AiProposedActionCard(
+                            key: ValueKey(action.id),
+                            action: action,
+                            onConfirm: (a, orderIds) =>
+                                _confirmAction(index, a, orderIds),
+                            onCancel: (a) => _cancelAction(index, a),
+                            onOpen: _openOrder,
+                          ),
                 ],
               );
         final isLastMessage = index == _messages.length - 1;

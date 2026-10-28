@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stitch_lane_app/domain/services/ai_action/proposed_action.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_agent.dart';
+import 'package:stitch_lane_app/domain/services/genie/genie_data.dart';
 
 import 'genie_test_kit.dart';
 
@@ -22,12 +23,56 @@ void main() {
       expect(r.toolCalls, isEmpty);
       expect(r.responseText, '1 order is due today.');
       // The live snapshot is in the prompt so the model can answer directly.
-      final prompt = model.requests.single.systemPrompt;
+      final prompt = model.requests.single.firstUserText;
       expect(prompt, contains('1 due today'));
       expect(prompt, contains('1 overdue'));
       expect(prompt, contains('Wednesday, 28 October 2026 (2026-10-28)'));
       // Unpaid: blouse 800-300 + kurti 1200; the suit has no price.
       expect(prompt, contains('₹1700 unpaid'));
+      // Live data is in her message, so the system prompt stays cacheable.
+      expect(model.requests.single.systemPrompt, isNot(contains('1 due today')));
+      expect(prompt, contains('what is due today'));
+    });
+
+    test('customers named in the message arrive with their open orders',
+        () async {
+      final model = ScriptedModel([Turn.answer('ok')]);
+      await shop.agent(model).run(ask('mina patel ka suit ready kar do'));
+      final prompt = model.requests.single.firstUserText;
+
+      expect(prompt, contains('Meena Patel · id cust-meena'));
+      expect(prompt, contains('Suit · pending · due 2026-11-05 · price not set'));
+      expect(prompt, contains('order o-meena-suit'));
+      final block = prompt.substring(prompt.indexOf('Customers this message may mean'),
+          prompt.indexOf('[HER MESSAGE]'));
+      expect(block, isNot(contains('Priya')));
+    });
+
+    test('a full name settles it, a first name alone lists every match',
+        () async {
+      final full = ScriptedModel([Turn.answer('ok')]);
+      await shop.agent(full).run(ask('priya shah ka blouse'));
+      final fullBlock = full.requests.single.firstUserText;
+      final section = fullBlock.substring(
+          fullBlock.indexOf('Customers this message may mean'), fullBlock.indexOf('[HER MESSAGE]'));
+      expect(section, contains('Priya Shah'));
+      expect(section, isNot(contains('Priya Desai')));
+
+      final first = ScriptedModel([Turn.answer('ok')]);
+      await shop.agent(first).run(ask('priya ko 300 diye'));
+      expect(first.requests.single.firstUserText, contains('Priya Shah'));
+      expect(first.requests.single.firstUserText, contains('Priya Desai'));
+      expect(first.requests.single.firstUserText, contains('Blouse · pending'));
+    });
+
+    test('the customer open on screen is always included', () async {
+      final model = ScriptedModel([Turn.answer('ok')]);
+      await shop.agent(model).run(const GenieRequest(
+        userMessage: 'is it ready?',
+        focusCustomer: GenieCustomer(id: TestShop.meena, name: 'Meena Patel'),
+      ));
+      expect(model.requests.single.firstUserText, contains('Meena Patel'));
+      expect(model.requests.single.firstUserText, contains('Open on screen'));
     });
 
     test('lookup results come back to the model and tokens add up', () async {
@@ -162,6 +207,62 @@ void main() {
       expect(a.candidateOrderIds, ['o-priya-blouse']);
     });
 
+    test('staging only needs one model call; the reply is written locally',
+        () async {
+      final model = ScriptedModel([
+        Turn.tools([
+          ('propose_set_status', {'orderIds': ['o-priya-blouse'], 'status': 'ready'})
+        ]),
+      ]);
+      final r = await shop.agent(model).run(ask('priya shah blouse ready'));
+
+      expect(model.requests, hasLength(1));
+      expect(r.modelCalls, 1);
+      expect(r.responseText, 'Tap Confirm to apply.');
+      expect(r.stoppedEarly, isFalse);
+    });
+
+    test('a lookup followed by staging still finishes without a last call',
+        () async {
+      final model = ScriptedModel([
+        Turn.tools([('get_order_details', {'orderId': 'o-priya-blouse'})]),
+        Turn.tools([
+          ('propose_record_payment', {'orderIds': ['o-priya-blouse'], 'amount': 500})
+        ]),
+      ]);
+      final r = await shop.agent(model).run(ask('priya shah paid 500'));
+      expect(r.modelCalls, 2);
+      expect(r.proposedActions.single.kind, ProposedActionKind.recordPayment);
+    });
+
+    test('after any error the model still writes the final reply', () async {
+      final model = ScriptedModel([
+        Turn.tools([('draft_message', {'customerId': TestShop.meena, 'message': 'hi'})]),
+        Turn.tools([
+          ('propose_set_status', {'orderIds': ['o-meena-suit'], 'status': 'ready'})
+        ]),
+        Turn.answer('Meena has no phone number saved.'),
+      ]);
+      final r = await shop.agent(model).run(ask('message meena'));
+      expect(r.modelCalls, 3);
+      expect(r.responseText, 'Meena has no phone number saved.');
+    });
+
+    test('a rejected staging call goes back to the model to fix', () async {
+      final model = ScriptedModel([
+        Turn.tools([
+          ('propose_set_status', {'orderIds': ['nope'], 'status': 'done'})
+        ]),
+        Turn.tools([
+          ('propose_set_status', {'orderIds': ['o-priya-blouse'], 'status': 'done'})
+        ]),
+        Turn.answer('Ready.'),
+      ]);
+      final r = await shop.agent(model).run(ask('mark done'));
+      expect(r.modelCalls, 3);
+      expect(r.proposedActions.single.candidateOrderIds, ['o-priya-blouse']);
+    });
+
     test('an invented order id comes back as an error, not a card', () async {
       final model = ScriptedModel([
         Turn.tools([
@@ -222,11 +323,12 @@ void main() {
   });
 
   group('limits', () {
-    test('repeating the same call three times forces an answer', () async {
+    test('a repeated call is not run again and forces an answer', () async {
       final same = Turn.tools([('find_customers', {'nameLike': 'x'})]);
-      final model = ScriptedModel([same, same, same, Turn.answer('Gave up.')]);
+      final model = ScriptedModel([same, same, Turn.answer('Gave up.')]);
       final r = await shop.agent(model).run(ask('find x'));
 
+      expect(model.requests[2].toolResults.last, contains('already made'));
       expect(model.requests.last.forceTextOnly, isTrue);
       expect(r.responseText, 'Gave up.');
     });

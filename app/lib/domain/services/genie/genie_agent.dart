@@ -14,6 +14,7 @@ import 'genie_model.dart';
 import 'genie_prompt.dart';
 import 'genie_registry.dart';
 import 'genie_skill_selector.dart';
+import 'genie_staged_reply.dart';
 import 'genie_tool.dart';
 
 /// One user turn to run.
@@ -73,13 +74,18 @@ class GenieAgent {
   final int maxModelCalls;
   final Duration maxDuration;
 
+  /// When a step only stages changes, answer with [GenieStagedReply] instead
+  /// of spending another model call on a sentence the cards already say.
+  final bool fastFinishOnStage;
+
   GenieAgent({
     required this.model,
     required this.data,
     GenieToolRegistry? registry,
     DateTime Function()? now,
-    this.maxModelCalls = 8,
+    this.maxModelCalls = 6,
     this.maxDuration = const Duration(seconds: 60),
+    this.fastFinishOnStage = true,
   })  : registry = registry ?? GenieToolRegistry.standard(),
         now = now ?? DateTime.now;
 
@@ -91,23 +97,26 @@ class GenieAgent {
       canWrite: request.canWrite,
     );
     final shop = await _snapshot(clock);
+    final candidates = await _candidates(request);
 
-    String systemPrompt() => GeniePrompt.build(
-          GenieContext(
-            now: clock,
-            shop: shop,
-            screen: request.screen,
-            focusCustomer: request.focusCustomer,
-            languageNames: request.languageNames,
-            historyText: request.historyText,
-          ),
+    String systemPrompt() => GeniePrompt.buildSystem(
           skills,
           canWrite: request.canWrite,
+          languageNames: request.languageNames,
         );
+
+    final liveData = GeniePrompt.buildLiveData(GenieContext(
+      now: clock,
+      shop: shop,
+      screen: request.screen,
+      focusCustomer: request.focusCustomer,
+      candidates: candidates,
+      historyText: request.historyText,
+    ));
 
     final messages = <ChatMessage>[
       ChatMessage.system(systemPrompt()),
-      ChatMessage.humanText(request.userMessage),
+      ChatMessage.humanText('$liveData\n\n[HER MESSAGE]\n${request.userMessage}'),
     ];
     final runId = const Uuid().v4();
     final clockwatch = Stopwatch()..start();
@@ -117,6 +126,7 @@ class GenieAgent {
     var usage = AiTokenUsage.zero;
     var calls = 0;
     var forceText = false;
+    var fastFinished = false;
     AIChatMessage reply;
 
     while (true) {
@@ -138,7 +148,12 @@ class GenieAgent {
 
       final outcomes = await Future.wait([
         for (final call in reply.toolCalls)
-          _execute(call, env, canWrite: request.canWrite),
+          if (seenCalls.containsKey(_signature(call)))
+            Future.value(const GenieToolResult(
+                '{"note": "You already made this exact call and have its '
+                'result above. Use it; do not repeat the call."}'))
+          else
+            _execute(call, env, canWrite: request.canWrite),
       ]);
       for (var i = 0; i < reply.toolCalls.length; i++) {
         final call = reply.toolCalls[i];
@@ -151,7 +166,7 @@ class GenieAgent {
         final staging = out.staged;
         if (staging != null) _addStaged(staged, staging);
 
-        final signature = '${call.name}:${jsonEncode(call.arguments)}';
+        final signature = _signature(call);
         seenCalls[signature] = (seenCalls[signature] ?? 0) + 1;
 
         records.add(ToolCallRecord(
@@ -163,17 +178,31 @@ class GenieAgent {
         messages.add(ChatMessage.tool(toolCallId: call.id, content: out.content));
       }
 
+      // Only changes were staged, all of them accepted: nothing left to ask
+      // the model. (Any rejected call needs it to fix its arguments.)
+      final anyError = records.any((r) => r.response.contains('"error"'));
+      final stagedOnly = fastFinishOnStage &&
+          !anyError &&
+          reply.toolCalls.every((c) => registry[c.name]?.kind == GenieToolKind.stage) &&
+          outcomes.every((o) => !o.isError && o.staged != null);
+      if (stagedOnly) {
+        fastFinished = true;
+        break;
+      }
+
       // A loop (same call three times) or the budget running out: make the
       // model answer with what it has rather than spin.
-      final looping = seenCalls.values.any((n) => n >= 3);
+      final looping = seenCalls.values.any((n) => n >= 2);
       final overBudget =
           calls >= maxModelCalls || clockwatch.elapsed >= maxDuration;
       forceText = looping || overBudget;
       messages[0] = ChatMessage.system(systemPrompt());
     }
 
-    final stoppedEarly = reply.toolCalls.isNotEmpty;
-    final parsed = _parse(reply.contentAsString);
+    final stoppedEarly = reply.toolCalls.isNotEmpty && !fastFinished;
+    final parsed = fastFinished
+        ? (text: GenieStagedReply.forActions(staged), components: <UiComponent>[])
+        : _parse(reply.contentAsString);
     var text = parsed.text.trim();
     if (text.isEmpty) {
       text = staged.isNotEmpty
@@ -198,6 +227,18 @@ class GenieAgent {
       stoppedEarly: stoppedEarly,
     );
   }
+
+  Future<List<GenieCandidate>> _candidates(GenieRequest r) async {
+    try {
+      return await data.candidates(r.userMessage, alsoId: r.focusCustomer?.id);
+    } catch (e) {
+      AppLogger.warning('GENIE: candidate lookup failed: $e');
+      return const [];
+    }
+  }
+
+  static String _signature(AIChatMessageToolCall call) =>
+      '${call.name}:${jsonEncode(call.arguments)}';
 
   Future<GenieShopSnapshot> _snapshot(DateTime clock) async {
     try {

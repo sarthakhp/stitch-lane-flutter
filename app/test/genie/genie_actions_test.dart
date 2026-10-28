@@ -14,7 +14,8 @@ void main() {
   tearDown(() => shop.close());
 
   /// Runs one scripted turn that calls [tool], and returns what got staged
-  /// plus what the model was told back.
+  /// plus what the tool told the model. (A turn that only stages ends without
+  /// a second model call, so the reply is read from the tool record.)
   Future<({GenieResult result, String toolReply})> stage(
     String tool,
     Map<String, dynamic> args, {
@@ -25,7 +26,7 @@ void main() {
       Turn.answer('ok'),
     ]);
     final result = await shop.agent(model).run(GenieRequest(userMessage: message));
-    return (result: result, toolReply: model.requests.last.toolResults.single);
+    return (result: result, toolReply: result.toolCalls.single.response);
   }
 
   group('propose_create_orders', () {
