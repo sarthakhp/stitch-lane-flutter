@@ -1,6 +1,6 @@
 # Stitch Genie wallet worker
 
-Free, no-card Cloudflare Worker that enforces the ₹20/month AI wallet
+Free, no-card Cloudflare Worker that enforces the ₹50/month AI wallet
 server-side. See `WALLET_BILLING_IMPLEMENTATION_PLAN.md` and
 `/Users/psarthak/.claude/plans/tingly-drifting-cocke.md` for the full design
 and phasing. This directory is Phase 1: the backend, deployed but not yet
@@ -70,3 +70,19 @@ To test the empty-wallet block, temporarily edit `balanceMinor` to `0` directly 
 - Sideloaded release APKs (GitHub Releases) fail Play Integrity, so they only work in `monitor` mode.
 - Switch to `enforce` only after `npx wrangler tail` shows no `app check failed` lines from real users.
 - `USER_LIMITER`: 30 requests per uid per minute, returns 429 `RATE_LIMITED`.
+
+## Raising one user's limit
+
+The default is ₹50/month (`DEFAULT_ALLOWANCE_MINOR` in `src/firestore.ts`).
+To give one person more, or top up after they run out, use the admin script
+(uses your existing `firebase login`; no secrets needed):
+
+```bash
+node scripts/wallet-admin.mjs show <email|uid>
+node scripts/wallet-admin.mjs set-allowance <email|uid> 100 --now   # monthly limit ₹100, applied immediately
+node scripts/wallet-admin.mjs topup <email|uid> 25                  # +₹25 this month only
+node scripts/wallet-admin.mjs reset <email|uid>                     # refill to the allowance
+```
+
+Changing the default for everyone: edit `DEFAULT_ALLOWANCE_MINOR` here and
+`WalletState.monthlyAllowanceMinor` in the app, then redeploy.

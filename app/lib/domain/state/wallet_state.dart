@@ -13,8 +13,10 @@ import '../../utils/app_logger.dart';
 /// writer. So this fails open. If the doc can't be read the UI assumes
 /// funds are available and lets the Worker decide.
 class WalletState extends ChangeNotifier {
-  /// Must match MONTHLY_ALLOWANCE_MINOR in backend/wallet-worker/src/firestore.ts.
-  static const monthlyAllowanceMinor = 2000;
+  /// Must match DEFAULT_ALLOWANCE_MINOR in backend/wallet-worker/src/firestore.ts.
+  /// A wallet doc's own `allowanceMinor` (set with scripts/wallet-admin.mjs)
+  /// overrides it for one user.
+  static const monthlyAllowanceMinor = 5000;
   static const lowBalanceMinor = 200;
 
   static const emptyMessage =
@@ -60,13 +62,17 @@ class WalletState extends ChangeNotifier {
 
   /// Mirrors the Worker's lazy monthly reset: a doc from an earlier month
   /// (or no doc yet) means a fresh allowance. Uses UTC like the Worker.
-  static int _effectiveBalance(Map<String, dynamic>? data) {
-    final now = DateTime.now().toUtc();
-    final month = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-    if (data == null || data['resetMonth'] != month) {
-      return monthlyAllowanceMinor;
-    }
-    return (data['balanceMinor'] as num?)?.toInt() ?? monthlyAllowanceMinor;
+  @visibleForTesting
+  static int effectiveBalance(Map<String, dynamic>? data, {DateTime? now}) =>
+      _effectiveBalance(data, now: now);
+
+  static int _effectiveBalance(Map<String, dynamic>? data, {DateTime? now}) {
+    final utc = (now ?? DateTime.now()).toUtc();
+    final month = '${utc.year}-${utc.month.toString().padLeft(2, '0')}';
+    final allowance =
+        (data?['allowanceMinor'] as num?)?.toInt() ?? monthlyAllowanceMinor;
+    if (data == null || data['resetMonth'] != month) return allowance;
+    return (data['balanceMinor'] as num?)?.toInt() ?? allowance;
   }
 
   void _set(int? value) {

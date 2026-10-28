@@ -1,6 +1,17 @@
 import { getFirestoreAccessToken } from './firestoreAuth';
 
-const MONTHLY_ALLOWANCE_MINOR = 2000; // ₹20.00 in paise
+/**
+ * Default monthly allowance (₹50.00 in paise). A wallet doc can carry its own
+ * `allowanceMinor` to override this for one user; see scripts/wallet-admin.mjs.
+ */
+export const DEFAULT_ALLOWANCE_MINOR = 5000;
+
+/** Per-user allowance override, else the default. */
+function allowanceOf(fields: Record<string, FirestoreValue> | undefined): number {
+  const raw = fields?.allowanceMinor?.integerValue;
+  const n = raw === undefined ? NaN : Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_ALLOWANCE_MINOR;
+}
 
 export class WalletEmptyError extends Error {
   constructor(readonly balanceMinor: number) {
@@ -65,13 +76,15 @@ export async function deductFromWallet(opts: {
   );
 
   const month = currentMonthKey();
-  let balanceMinor = MONTHLY_ALLOWANCE_MINOR;
+  let allowanceMinor = DEFAULT_ALLOWANCE_MINOR;
+  let balanceMinor = DEFAULT_ALLOWANCE_MINOR;
 
   if (getRes.status === 200) {
     const doc = (await getRes.json()) as { fields: Record<string, FirestoreValue> };
     const storedMonth = doc.fields.resetMonth?.stringValue;
     const storedBalance = Number(doc.fields.balanceMinor?.integerValue ?? '0');
-    balanceMinor = storedMonth === month ? storedBalance : MONTHLY_ALLOWANCE_MINOR;
+    allowanceMinor = allowanceOf(doc.fields);
+    balanceMinor = storedMonth === month ? storedBalance : allowanceMinor;
   } else if (getRes.status !== 404) {
     throw new Error(`Failed to read wallet: ${getRes.status} ${await getRes.text()}`);
   }
@@ -93,6 +106,8 @@ export async function deductFromWallet(opts: {
       transaction,
       writes: [
         {
+          // updateMask keeps fields we don't write here (e.g. allowanceMinor).
+          updateMask: { fieldPaths: ['balanceMinor', 'resetMonth', 'updatedAt'] },
           update: {
             name: `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${walletPath}`,
             fields: {
@@ -139,10 +154,10 @@ export async function readBalance(env: {
   const res = await fetch(`${base}/wallets/${uid}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (res.status === 404) return MONTHLY_ALLOWANCE_MINOR;
+  if (res.status === 404) return DEFAULT_ALLOWANCE_MINOR;
   if (!res.ok) throw new Error(`Failed to read wallet: ${res.status} ${await res.text()}`);
   const doc = (await res.json()) as { fields: Record<string, FirestoreValue> };
   const storedMonth = doc.fields.resetMonth?.stringValue;
   const storedBalance = Number(doc.fields.balanceMinor?.integerValue ?? '0');
-  return storedMonth === currentMonthKey() ? storedBalance : MONTHLY_ALLOWANCE_MINOR;
+  return storedMonth === currentMonthKey() ? storedBalance : allowanceOf(doc.fields);
 }

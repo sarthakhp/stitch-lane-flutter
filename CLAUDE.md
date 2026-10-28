@@ -1,5 +1,5 @@
 <!-- AI wallet billing -->
-## AI wallet billing (₹20/month free, server-enforced)
+## AI wallet billing (₹50/month free, server-enforced)
 
 In progress, phased. Plan: `WALLET_BILLING_IMPLEMENTATION_PLAN.md` (full design) and the active phased plan at `/Users/psarthak/.claude/plans/tingly-drifting-cocke.md`.
 
