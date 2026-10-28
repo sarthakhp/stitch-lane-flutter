@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_talk_short">Talk</string>
+    <string name="shortcut_talk_long">Talk to Genie</string>
+    <string name="shortcut_order_short">New order</string>
+    <string name="shortcut_order_long">New order by voice</string>
+    <string name="tile_label">Talk to Genie</string>
+</resources>

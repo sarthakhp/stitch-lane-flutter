@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: jump straight to talking. These use the same
+     stitchgenie:// links and launch action as the home-screen widget, so the
+     Flutter side (HomeWidgetSource) needs no changes. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="talk_to_genie"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_mic"
+        android:shortcutShortLabel="@string/shortcut_talk_short"
+        android:shortcutLongLabel="@string/shortcut_talk_long">
+        <intent
+            android:action="es.antonborri.home_widget.action.LAUNCH"
+            android:data="stitchgenie://chat"
+            android:targetClass="com.stitchlane.app.MainActivity"
+            android:targetPackage="com.stitchlane.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_order"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_order_short"
+        android:shortcutLongLabel="@string/shortcut_order_long">
+        <intent
+            android:action="es.antonborri.home_widget.action.LAUNCH"
+            android:data="stitchgenie://order"
+            android:targetClass="com.stitchlane.app.MainActivity"
+            android:targetPackage="com.stitchlane.app" />
+    </shortcut>
+</shortcuts>
