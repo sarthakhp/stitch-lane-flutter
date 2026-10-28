@@ -15,6 +15,15 @@ void main() {
     expect(mask.blendMode, BlendMode.srcIn);
   });
 
+  test('the gradient colours are vivid, not pastel (legible on light and dark)', () {
+    for (final c in GenieNavIcon.gradientColors) {
+      final hsv = HSVColor.fromColor(c);
+      expect(hsv.saturation, greaterThan(0.55), reason: '$c');
+      expect(hsv.value, greaterThan(0.6), reason: '$c');
+    }
+    expect(GenieNavIcon.gradientColors.toSet().length, 3);
+  });
+
   testWidgets('unselected: the plain outline, no gradient', (tester) async {
     await tester.pumpWidget(host(false));
     expect(find.byIcon(Icons.auto_awesome_outlined), findsOneWidget);
