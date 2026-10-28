@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/services/ai_gateway/ai_kill_switch.dart';
 import '../domain/services/auth_service.dart';
 import '../domain/services/dev_access_service.dart';
+import '../domain/services/ai_runtime_config.dart';
 import '../domain/services/min_version_service.dart';
 import '../domain/services/notification_service.dart';
 import '../firebase_options.dart';
@@ -86,6 +87,10 @@ class StartupOrchestrator {
 
       // Remote minimum build (force update). Fails open — see MinVersionService.
       MinVersionService.listen();
+
+      // Remote model / thinking level for the assistant. Falls back to the
+      // built-in defaults — see AiRuntimeConfig.
+      AiRuntimeConfig.listen();
     } catch (e) {
       AppLogger.error('StartupOrchestrator: Firebase init failed', e);
       rethrow;

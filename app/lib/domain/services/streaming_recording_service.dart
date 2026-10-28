@@ -27,6 +27,14 @@ class StreamingRecordingService {
         encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
         numChannels: 1,
+        // The phone's own effects, where the hardware has them: noise
+        // suppression for steady noise, echo cancellation so the app's spoken
+        // replies are not heard back by the mic. Gain is left to
+        // AudioFrontEnd, which only raises speech and never the gated-out
+        // background (the platform AGC would pump up shop noise between words).
+        noiseSuppress: true,
+        echoCancel: true,
+        autoGain: false,
         // VOICE_RECOGNITION routes through the device's audio HAL, which on
         // most modern Androids enables multi-mic beamforming + NS + AGC tuned
         // for speech. Big WER win vs the default MIC source on far-field /

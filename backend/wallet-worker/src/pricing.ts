@@ -16,12 +16,15 @@ interface RateUsdPerMillion {
   outputPerMillion: number;
 }
 
-// Audio rates: 3.1-flash-lite 0.50 is from pricing.dart (Google's page).
-// 2.5-flash 1.00, 2.5-flash-lite 0.30, 2.0-flash 0.70 per Google's pricing
-// page. 3.5-flash-lite's audio rate isn't confirmed: 0.50 matches the 3.1
-// tier and errs toward over-charging. VERIFY on the pricing page.
+// USD per million tokens, from https://ai.google.dev/gemini-api/docs/pricing
+// (checked 2026-10-28). 3.6/3.8 Flash double to $1.50 in / $7.50 out on
+// 2027-01-01: update then. Models with no separate audio price use the text
+// price for audio.
 const CHAT_RATES: Record<string, RateUsdPerMillion> = {
-  'gemini-3.5-flash-lite': { inputPerMillion: 0.10, audioInputPerMillion: 0.50, outputPerMillion: 0.40 },
+  'gemini-3.8-flash': { inputPerMillion: 0.75, audioInputPerMillion: 0.75, outputPerMillion: 3.75 },
+  'gemini-3.6-flash': { inputPerMillion: 0.75, audioInputPerMillion: 0.75, outputPerMillion: 3.75 },
+  'gemini-3-flash-preview': { inputPerMillion: 0.50, audioInputPerMillion: 1.00, outputPerMillion: 3.00 },
+  'gemini-3.5-flash-lite': { inputPerMillion: 0.30, audioInputPerMillion: 0.30, outputPerMillion: 2.50 },
   'gemini-3.1-flash-lite': { inputPerMillion: 0.25, audioInputPerMillion: 0.50, outputPerMillion: 1.50 },
   'gemini-2.5-flash': { inputPerMillion: 0.30, audioInputPerMillion: 1.00, outputPerMillion: 2.50 },
   'gemini-2.5-flash-lite': { inputPerMillion: 0.10, audioInputPerMillion: 0.30, outputPerMillion: 0.40 },

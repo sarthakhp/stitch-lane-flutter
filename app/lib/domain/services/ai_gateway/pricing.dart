@@ -76,16 +76,21 @@ class Pricing {
       outputPerMillion: 1.50,
     ),
 
-    // Other chat models the user can pick (Developer settings). Text rates
-    // (USD / 1M tokens) per Google's published pricing; approximate, see header.
-    //   gemini-3.5-flash-lite  in 0.10 / out 0.40  (same tier as 3.1-flash-lite)
-    //   gemini-2.5-flash       in 0.30 / out 2.50
-    //   gemini-2.5-flash-lite  in 0.10 / out 0.40
-    //   gemini-2.0-flash       in 0.10 / out 0.40
+    // Other chat models (Developer settings / remote `app_config/ai_config`).
+    // USD per 1M tokens from https://ai.google.dev/gemini-api/docs/pricing,
+    // checked 2026-10-28. The Worker's CHAT_RATES is the authoritative copy
+    // that is actually billed; keep the two in step. 3.6/3.8 Flash double on
+    // 2027-01-01 (in 1.50 / out 7.50).
+    _key(UsageProvider.gemini, 'gemini-3.8-flash', UsageKind.chat):
+        const PricingEntry(inputPerMillion: 0.75, outputPerMillion: 3.75),
+    _key(UsageProvider.gemini, 'gemini-3.6-flash', UsageKind.chat):
+        const PricingEntry(inputPerMillion: 0.75, outputPerMillion: 3.75),
+    _key(UsageProvider.gemini, 'gemini-3-flash-preview', UsageKind.chat):
+        const PricingEntry(inputPerMillion: 0.50, outputPerMillion: 3.00),
     _key(UsageProvider.gemini, 'gemini-3.5-flash-lite', UsageKind.chat):
-        const PricingEntry(inputPerMillion: 0.10, outputPerMillion: 0.40),
+        const PricingEntry(inputPerMillion: 0.30, outputPerMillion: 2.50),
     _key(UsageProvider.gemini, 'gemini-3.5-flash-lite', UsageKind.multimodal):
-        const PricingEntry(inputPerMillion: 0.10, outputPerMillion: 0.40),
+        const PricingEntry(inputPerMillion: 0.30, outputPerMillion: 2.50),
     _key(UsageProvider.gemini, 'gemini-2.5-flash', UsageKind.chat):
         const PricingEntry(inputPerMillion: 0.30, outputPerMillion: 2.50),
     _key(UsageProvider.gemini, 'gemini-2.5-flash-lite', UsageKind.chat):

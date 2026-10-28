@@ -93,6 +93,7 @@ class AiGateway {
     required List<ToolSpec> tools,
     Map<String, dynamic>? responseSchema,
     bool forceTextOnly = false,
+    String thinkingLevel = 'minimal',
     String callerTag = UsageCallerTags.chat,
   }) async {
     checkEnabled();
@@ -105,6 +106,7 @@ class AiGateway {
         : GeminiRestSerializer.jsonGenerationConfig(
             responseSchema: responseSchema,
             modelName: modelName,
+            thinkingLevel: thinkingLevel,
           );
 
     final request = WorkerChatRequest(

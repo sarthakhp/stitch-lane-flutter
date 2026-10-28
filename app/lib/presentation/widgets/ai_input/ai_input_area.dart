@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../domain/state/settings_state.dart';
 import '../streaming_voice_input.dart';
@@ -57,6 +58,10 @@ class AiInputArea extends StatefulWidget {
 class _AiInputAreaState extends State<AiInputArea> {
   bool _isVoiceActive = false;
 
+  /// A press-and-hold on the mic is in progress: letting go sends.
+  bool _holding = false;
+  final _voiceHandle = VoiceInputHandle();
+
   @override
   void initState() {
     super.initState();
@@ -88,8 +93,33 @@ class _AiInputAreaState extends State<AiInputArea> {
     setState(() => _isVoiceActive = false);
   }
 
+  void _startHold() {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _isVoiceActive = true;
+      _holding = true;
+    });
+  }
+
+  /// Any pointer lifting while a hold is in progress ends it. The listener
+  /// sits above the swapped widgets, so it still hears the release after the
+  /// mic button that started the press has been replaced.
+  void _endHold() {
+    if (!_holding) return;
+    _holding = false;
+    _voiceHandle.sendNow();
+  }
+
   @override
   Widget build(BuildContext context) {
+    return Listener(
+      onPointerUp: (_) => _endHold(),
+      onPointerCancel: (_) => _endHold(),
+      child: _buildSwitcher(context),
+    );
+  }
+
+  Widget _buildSwitcher(BuildContext context) {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       switchInCurve: Curves.easeOut,
@@ -107,6 +137,7 @@ class _AiInputAreaState extends State<AiInputArea> {
       child: _isVoiceActive
           ? StreamingVoiceInput(
               key: const ValueKey('voice'),
+              handle: _voiceHandle,
               active: widget.active,
               existingText: widget.controller.text.trim(),
               // Only consult the formatting model setting if the caller has
@@ -127,6 +158,7 @@ class _AiInputAreaState extends State<AiInputArea> {
               hintText: widget.hintText ?? 'Ask anything...',
               onSend: (text) => widget.onSend(text),
               onMicTap: () => setState(() => _isVoiceActive = true),
+              onMicHoldStart: _startHold,
             ),
     );
   }

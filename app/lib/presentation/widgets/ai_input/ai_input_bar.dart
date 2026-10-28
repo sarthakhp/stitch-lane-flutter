@@ -18,6 +18,11 @@ class AiInputBar extends StatelessWidget {
   final bool isLoading;
   final void Function(String) onSend;
   final VoidCallback onMicTap;
+
+  /// Press-and-hold on the mic: start talking now, release to send. The
+  /// parent has to catch the release, since this bar is swapped out for the
+  /// recording UI as soon as the hold begins.
+  final VoidCallback? onMicHoldStart;
   final bool inline;
 
   /// Placeholder shown when the field is empty.
@@ -29,6 +34,7 @@ class AiInputBar extends StatelessWidget {
     required this.isLoading,
     required this.onSend,
     required this.onMicTap,
+    this.onMicHoldStart,
     this.inline = false,
     this.hintText = 'Ask anything...',
   });
@@ -61,6 +67,7 @@ class AiInputBar extends StatelessWidget {
         children: [
           _MicButton(
             onTap: disabled ? null : onMicTap,
+            onHoldStart: disabled ? null : onMicHoldStart,
             colorScheme: colorScheme,
           ),
           const SizedBox(width: AppConfig.spacing4),
@@ -100,9 +107,14 @@ class AiInputBar extends StatelessWidget {
 
 class _MicButton extends StatelessWidget {
   final VoidCallback? onTap;
+  final VoidCallback? onHoldStart;
   final ColorScheme colorScheme;
 
-  const _MicButton({required this.onTap, required this.colorScheme});
+  const _MicButton({
+    required this.onTap,
+    required this.onHoldStart,
+    required this.colorScheme,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -110,6 +122,7 @@ class _MicButton extends StatelessWidget {
     const borderWidth = 1.5;
     return GestureDetector(
       onTap: onTap,
+      onLongPressStart: onHoldStart == null ? null : (_) => onHoldStart!(),
       child: Container(
         width: size,
         height: size,

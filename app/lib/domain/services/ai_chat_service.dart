@@ -7,6 +7,7 @@ import 'ai_gateway/wallet_worker_client.dart';
 import 'ai_chat_config.dart';
 import 'ai_chat_history.dart';
 import 'ai_chat_models.dart';
+import 'ai_runtime_config.dart';
 import 'genie/genie_agent.dart';
 import 'genie/genie_data.dart';
 import 'genie/genie_model.dart';
@@ -70,7 +71,10 @@ class AiChatService {
   }) async {
     try {
       final agent = GenieAgent(
-        model: GatewayGenieModel(modelName: modelName),
+        model: GatewayGenieModel(
+          modelName: AiRuntimeConfig.chatModel ?? modelName,
+          thinkingLevel: AiRuntimeConfig.thinkingLevel,
+        ),
         data: data,
       );
       final result = await agent.run(GenieRequest(

@@ -75,7 +75,18 @@ class AudioFrontEnd {
   /// once, with no noise-only lead-in to learn from, is still detected.
   static const double _minSpeechDb = -50;
   static const double _initialFloorDb = -60;
-  static const double _nearDecayDbPerSecond = 2;
+  /// The close talker's reference level fades this slowly while they are
+  /// quiet, so a customer starting to talk seconds later is still far below it.
+  static const double _nearDecayDbPerSecond = 0.5;
+
+  /// Speech louder than this at the mic is taken to be the close talker at
+  /// once (a voice at arm's length is about -20 dBFS, a voice across the
+  /// counter about -40).
+  static const double _confidentNearDb = -36;
+
+  /// Voiced audio heard before giving up on finding a loud talker and
+  /// treating whoever is speaking as the (quiet) close talker.
+  static const double _learnSeconds = 1.5;
   static const double _floorRiseDbPerSecond = 0.5;
 
   final AudioFrontEndConfig config;
@@ -102,6 +113,8 @@ class AudioFrontEnd {
   int _holdLeft = 0;
   bool _gateOpen = false;
   bool _calibrated = false;
+  double _heardPeakDb = double.negativeInfinity;
+  int _voicedWhileLearning = 0;
 
   // Output gain smoothing.
   double _prevGate = 1;
@@ -127,6 +140,8 @@ class AudioFrontEnd {
     _holdLeft = 0;
     _gateOpen = false;
     _calibrated = false;
+    _heardPeakDb = double.negativeInfinity;
+    _voicedWhileLearning = 0;
     _prevGate = 1;
     _agcGain = 1;
     framesIn = 0;
@@ -198,11 +213,11 @@ class AudioFrontEnd {
     if (config.highPass) _highPass(samples);
 
     final levelDb = _rmsDb(samples);
-    final isNear = _classify(levelDb);
+    final c = _classify(levelDb);
     framesIn++;
 
-    _delay.add(_Frame(samples, levelDb, isNear));
-    if (isNear) {
+    _delay.add(_Frame(samples, levelDb, c.open, c.strong));
+    if (c.open) {
       // Pre-roll: the frames just before a near frame belong to the same
       // word, so open them too (they are still waiting in the delay line).
       for (final held in _delay) {
@@ -213,9 +228,11 @@ class AudioFrontEnd {
     return _emit(_delay.removeAt(0));
   }
 
-  /// True when this frame is the close talker (or the gate is off/learning).
-  bool _classify(double levelDb) {
-    if (!config.proximityGate) return true;
+  /// Decides whether this frame passes the gate ([open]) and whether it is
+  /// clearly the close talker ([strong], the only audio the gain stage may
+  /// lift).
+  ({bool open, bool strong}) _classify(double levelDb) {
+    if (!config.proximityGate) return (open: true, strong: true);
 
     // Noise floor: drops to any quieter level at once, creeps up slowly.
     if (_noiseFloorDb.isNaN) {
@@ -229,16 +246,29 @@ class AudioFrontEnd {
 
     final voicedAbove = math.max(_noiseFloorDb + _voicedAboveFloorDb, _minSpeechDb);
     final voiced = levelDb > voicedAbove;
+
+    if (!_calibrated) {
+      // Learning who the close talker is. Everything passes meanwhile, but
+      // nothing is lifted: it may be someone across the counter.
+      if (voiced) {
+        _heardPeakDb = math.max(_heardPeakDb, levelDb);
+        _voicedWhileLearning++;
+        final loud = levelDb >= _confidentNearDb;
+        final waitedLong = _voicedWhileLearning * _frameSeconds >= _learnSeconds;
+        if (loud || waitedLong) {
+          _calibrated = true;
+          _nearDb = _heardPeakDb;
+        }
+      }
+      return (open: true, strong: false);
+    }
+
     if (voiced) {
-      _calibrated = true;
       _nearDb = math.max(levelDb, _nearDb - _nearDecayDbPerSecond * _frameSeconds);
-    } else if (_calibrated) {
+    } else {
       _nearDb -= _nearDecayDbPerSecond * _frameSeconds;
       _nearDb = math.max(_nearDb, voicedAbove);
     }
-
-    // Until the first voiced frame we know nothing about the talker: pass.
-    if (!_calibrated) return true;
 
     // Hysteresis: it takes a strong frame to open, but a weaker one of the same
     // talker may keep it open, so trailing syllables survive while a distant
@@ -246,17 +276,17 @@ class AudioFrontEnd {
     if (voiced && levelDb > _nearDb - config.openDepthDb) {
       _holdLeft = _holdFrames;
       _gateOpen = true;
-      return true;
+      return (open: true, strong: true);
     }
     if (_gateOpen && voiced && levelDb > _nearDb - config.keepDepthDb) {
-      return true;
+      return (open: true, strong: false);
     }
     if (_holdLeft > 0) {
       _holdLeft--;
-      return true;
+      return (open: true, strong: false);
     }
     _gateOpen = false;
-    return false;
+    return (open: false, strong: false);
   }
 
   Uint8List _emit(_Frame f) {
@@ -264,7 +294,7 @@ class AudioFrontEnd {
     if (!open && config.proximityGate) framesGated++;
 
     // Gain stage: only learns from audio that is let through.
-    if (config.autoGain && open && f.levelDb > _minSpeechDb) {
+    if (config.autoGain && f.strong && f.levelDb > _minSpeechDb) {
       final wantDb =
           (config.targetDb - f.levelDb).clamp(0.0, config.maxGainDb).toDouble();
       final want = math.pow(10, wantDb / 20).toDouble();
@@ -338,5 +368,6 @@ class _Frame {
   final Float64List samples;
   final double levelDb;
   bool open;
-  _Frame(this.samples, this.levelDb, this.open);
+  final bool strong;
+  _Frame(this.samples, this.levelDb, this.open, this.strong);
 }

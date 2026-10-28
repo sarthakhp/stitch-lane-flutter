@@ -22,6 +22,16 @@ class VoiceInputResult {
   const VoiceInputResult({required this.text, this.audioWavPath});
 }
 
+/// Lets a parent end the recording the same way the Send button does, e.g.
+/// when a hold-to-talk press is released.
+class VoiceInputHandle {
+  Future<void> Function()? _send;
+
+  /// Stops listening and sends what was heard. No-op before the widget is
+  /// built or after it is gone.
+  Future<void> sendNow() async => _send?.call();
+}
+
 class StreamingVoiceInput extends StatefulWidget {
   final ValueChanged<VoiceInputResult> onDone;
   final ValueChanged<VoiceInputResult>? onSend;
@@ -30,6 +40,9 @@ class StreamingVoiceInput extends StatefulWidget {
   final bool enableFormatting;
   final String? formattingModelName;
   final String? formattingPromptOverride;
+
+  /// Optional remote control; see [VoiceInputHandle].
+  final VoiceInputHandle? handle;
 
   /// Whether the host is currently visible. When this goes false (e.g. the user
   /// switches away from the Assistant tab) an in-progress recording is paused
@@ -45,6 +58,7 @@ class StreamingVoiceInput extends StatefulWidget {
     this.enableFormatting = false,
     this.formattingModelName,
     this.formattingPromptOverride,
+    this.handle,
     this.active = true,
   });
 
@@ -68,6 +82,7 @@ class _StreamingVoiceInputState extends State<StreamingVoiceInput> {
     );
     _controller.addListener(_onControllerUpdate);
     _controller.start();
+    widget.handle?._send = _handleSend;
   }
 
   @override
@@ -199,6 +214,7 @@ class _StreamingVoiceInputState extends State<StreamingVoiceInput> {
 
   @override
   void dispose() {
+    if (widget.handle?._send == _handleSend) widget.handle?._send = null;
     _controller.removeListener(_onControllerUpdate);
     _controller.dispose();
     _scrollController.dispose();

@@ -103,12 +103,25 @@ class GeminiRestSerializer {
     required Map<String, dynamic> responseSchema,
     String? modelName,
     bool minimalThinking = true,
+    String thinkingLevel = 'minimal',
   }) {
     return {
       'responseMimeType': 'application/json',
       'responseSchema': responseSchema,
-      if (minimalThinking) 'thinkingConfig': minimalThinkingConfig(modelName),
+      if (minimalThinking)
+        'thinkingConfig': thinkingConfig(modelName, thinkingLevel),
     };
+  }
+
+  /// Thinking setting for [level] (minimal | low | medium | high). Gemini 3
+  /// takes the level by name; older models take a token budget.
+  static Map<String, dynamic> thinkingConfig(String? modelName, String level) {
+    if (level == 'minimal') return minimalThinkingConfig(modelName);
+    if ((modelName ?? '').startsWith('gemini-3')) {
+      return {'thinkingLevel': level};
+    }
+    const budgets = {'low': 1024, 'medium': 4096, 'high': 8192};
+    return {'thinkingBudget': budgets[level] ?? 0};
   }
 
   /// Gemini 3 models take `thinkingLevel`; gemini-3.5 rejects the older

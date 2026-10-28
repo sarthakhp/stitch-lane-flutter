@@ -27,10 +27,12 @@ abstract class GenieModel {
 /// recording and the kill switch all live there).
 class GatewayGenieModel implements GenieModel {
   final String modelName;
+  final String thinkingLevel;
   final Duration perCallTimeout;
 
   const GatewayGenieModel({
     required this.modelName,
+    this.thinkingLevel = 'minimal',
     this.perCallTimeout = const Duration(seconds: 30),
   });
 
@@ -50,6 +52,7 @@ class GatewayGenieModel implements GenieModel {
           tools: tools,
           responseSchema: responseSchema,
           forceTextOnly: forceTextOnly,
+          thinkingLevel: thinkingLevel,
           callerTag: UsageCallerTags.chat,
         )
         .timeout(perCallTimeout);
