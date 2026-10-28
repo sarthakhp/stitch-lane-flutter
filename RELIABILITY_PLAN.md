@@ -43,20 +43,19 @@ Tests: `backup_data_access_test.dart` (9, real SQLite), `backup_format_test.dart
 ~~5. **Backup format versioning.** `_validateBackup` requires `version == '1.0.0'` exactly, so any future format change makes every old backup unrestorable. Add a version-to-version upgrader and put the real app version in the file (`_appVersion` is a hard-coded constant).~~ (done)
 
 ### P1
-6. **Login resilience.** Google is the only identity provider. Add a second path (email link or phone OTP) and a documented recovery for a lost or locked Google account.
-7. **Block (not just warn) sign-out on unsynced data.** The dialog now shows the unsynced count and backup age; consider refusing or forcing "back up now" when the outbox is non-empty.
-8. **Re-enable auto backup after restore.** Restore forces `autoBackupEnabled = false`; nothing prompts the user to turn it back on, so a silent multi-week backup gap is possible.
-9. **Memory.** The whole DB is one in-memory JSON string; large shops will hit OOM. Stream or chunk the backup, or use gzip and per-table files.
-10. **Scheduled restore drills.** Periodically download the latest backup, parse it in memory (dry run) and report counts, so a bad backup is discovered before it is needed.
-11. **Alerting.** Alert on repeated backup failures (`lastBackupStatus`), Drive re-auth needed for more than 3 days, and worker deduct failures.
+~~6. **Login resilience.**~~ **Not built: needs a decision and Firebase console work.** Google is the only identity provider. A second path (email link or phone OTP) means enabling that provider in the Firebase console (phone auth needs SMS billing setup; email link needs an authorised domain) and a new login UI. Until then the recovery for a lost Google account is the zip export plus the Drive backup restored on a new account.
+~~7. **Block sign-out on unsynced data.**~~ (done) `SignOutGuard`: if the last backup is over a day old, there is none, or changes have not synced, sign-out first offers "Back up now" (a completed backup holds every local row, including unsynced ones) with "Sign out anyway" still possible.
+~~8. **Re-enable auto backup after restore.**~~ (done) `BackupHealth` shows "Auto backup is off" on the home card once the data goes stale, with a one-tap "Turn on auto backup" (`AutoBackupToggle`). Not shown while the backup is fresh, so a restore does not nag.
+~~9. **Memory.**~~ **Decided against for now.** A backup is one JSON string; at ~100-1000 customers it is well under a few MB. Revisit (gzip, per-table files) if a shop ever has tens of thousands of orders.
+~~10. **Scheduled restore drills.**~~ (done) `BackupDrill` reads the latest Drive backup like a restore would, without touching the database. Runs about weekly in the background and on demand from Backup & Restore -> "Check my backup". A bad result goes to Crashlytics as `BACKUP_DRILL_FAILED`.
+~~11. **Alerting.**~~ (done) `BackupAlerts` reports `BACKUP_ALERT` to Crashlytics (at most once a day per device) when backups have failed for a day or more; a Drive sign-in problem only after three days. The user sees the same state on the home card. Worker deduct failures are logged in the Worker (`wrangler tail`); there is no push alert for them.
 
 ### P2
-12. Backup retention (daily x7, weekly x4) instead of current + previous.
-13. Integration tests: kill the app mid-restore and mid-sync and assert no data loss.
-14. Play staged rollouts and remote feature flags for risky changes.
+~~12. Backup retention.~~ (done) After each good upload Drive keeps a dated copy; `BackupRetention` prunes to one per day for 7 days plus the newest of each week for 4 more. "Restore an older backup" on Backup & Restore lists them.
+~~13. Integration tests.~~ (done for restore and import) `test/integration/restore_and_import_test.dart`: unreadable and half-readable backups, a failure inside the database step, bad and wrong-version zips; every one leaves the data unchanged. Sync push/pull interruption is covered by the existing `sync_*` tests.
+14. Play staged rollouts: a Play Console setting, not code. Remote switches that already exist: `app_config/min_version` (force update), `app_config/ai_config` (model), the AI kill switch.
 
 ## Notes
-- Restore tests need `path_provider_platform_interface` as an explicit dev dependency (currently a transitive one; the analyzer reports an info).
-- The first CI run with the new gate may reveal environment issues (for example SQLite on the runner); if so, fix the runner, not the gate.
-
-- The zip import path (`backup_import_service.dart`) still clears and refills table by table with its own manual rollback; move it onto `BackupDataAccess.replaceAll` too.
+- The zip import now goes through the same atomic restore as Drive (safety snapshot first, media written before the swap).
+- `path_provider_platform_interface` is now an explicit dev dependency.
+- Run everything with `scripts/check.sh`; CI runs it on every push and PR (`.github/workflows/ci.yml`).

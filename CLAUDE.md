@@ -19,6 +19,14 @@ The chat assistant is one agent in `app/lib/domain/services/genie/`: `GenieAgent
 - **Raise one user's AI limit**: `node backend/wallet-worker/scripts/wallet-admin.mjs set-allowance <email> 100 --now` (default is ₹50/month).
 - **Voice**: `AudioFrontEnd` (high-pass, near-talker gate, gentle gain) cleans audio sent to speech recognition; the local backup stays raw. Press-and-hold the mic to talk, release to send. Entry points: widget, launcher long-press shortcuts, Quick Settings tile (all open `stitchgenie://chat`).
 
+## Checks that run on every change
+
+- **`scripts/check.sh`** (about a minute, no network or keys): `flutter analyze --no-fatal-infos`, the whole `flutter test` suite, and the Worker's type check + tests. Use **`flutter analyze`, not `dart analyze`**: the Homebrew `dart` is an older SDK and reports false errors in `flutter_quill`.
+- **Before a Claude session commits**, `.claude/settings.json` runs `scripts/claude-commit-check.sh` (`check.sh --changed`) and blocks `git commit` if it fails. A plain `.git/hooks` file would not run here (git uses a company-managed global hooks directory; don't override `core.hooksPath`, it runs the secret scan).
+- **CI** (`.github/workflows/ci.yml`) runs the same checks on every push and pull request; the release workflow re-runs analyze and tests before building.
+- **What the tests cover**: `test/integration/` runs on a real SQLite database: the v13 -> current upgrade through the app's real migration (`db_upgrade_test.dart`, schema fixture in `test/fixtures/`), restore and zip import including every failure mode, and the everyday shop flows (customer, order, payments, status, delete). `test/genie/` covers the AI agent with a scripted model. `test/backup_safety/` covers backup status, alerts, sign-out guard, restore drill and retention. When you change the database, bump `_dbVersion`, add the migration, and the shape test in `db_upgrade_test.dart` will fail until a fresh install and an upgrade produce the same tables.
+- Real-model evals (`test/genie/live`) are separate: they cost money and need a key.
+
 ## Rule #1: never break existing functionality
 
 Before touching any shared file (model, service, widget, route used in more than one place), stop and spend real time confirming the change is safe. This matters more than speed.
