@@ -18,12 +18,16 @@ class AiProposedActionCard extends StatefulWidget {
   final void Function(ProposedAction action) onCancel;
   final void Function(String orderId) onOpen;
 
+  /// Shown on a finished card while the change can still be taken back.
+  final Future<void> Function()? onUndo;
+
   const AiProposedActionCard({
     super.key,
     required this.action,
     required this.onConfirm,
     required this.onCancel,
     required this.onOpen,
+    this.onUndo,
   });
 
   @override
@@ -76,6 +80,15 @@ class _AiProposedActionCardState extends State<AiProposedActionCard> {
           header: widget.action.resultMessage ??
               '${ActionLabels.changeSummary(widget.action)} — done.',
           highlightOrderIds: widget.action.executedOrderIds.toSet(),
+          showUndo: widget.onUndo != null,
+        );
+      case ActionStatus.undone:
+        return _resolvedCard(
+          context,
+          icon: Icons.undo,
+          iconColor: colorScheme.onSurfaceVariant,
+          header: '${ActionLabels.changeSummary(widget.action)} — Undone',
+          highlightOrderIds: const {},
         );
       case ActionStatus.cancelled:
         return _resolvedCard(
@@ -179,6 +192,7 @@ class _AiProposedActionCardState extends State<AiProposedActionCard> {
     required Color iconColor,
     required String header,
     required Set<String> highlightOrderIds,
+    bool showUndo = false,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -214,9 +228,24 @@ class _AiProposedActionCardState extends State<AiProposedActionCard> {
                 onOpen: () => widget.onOpen(candidate.orderId),
               ),
             ),
+          if (showUndo)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _running ? null : _undo,
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Undo'),
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _undo() async {
+    setState(() => _running = true);
+    await widget.onUndo?.call();
+    if (mounted) setState(() => _running = false);
   }
 
   Widget _shell(BuildContext context,

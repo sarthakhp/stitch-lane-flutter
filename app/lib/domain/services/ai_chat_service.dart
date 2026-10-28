@@ -125,6 +125,7 @@ class AiChatService {
         usage: result.usage,
         uiComponents: components,
         proposedActions: enrichedActions,
+        quickReplies: result.quickReplies,
       );
     } on WalletEmptyException {
       clearThoughtSignatureCache();

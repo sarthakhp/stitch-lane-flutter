@@ -14,7 +14,17 @@ class ActionResult {
   final String message;
   final List<String> executedOrderIds;
 
-  const ActionResult(this.ok, this.message, {this.executedOrderIds = const []});
+  /// What a standalone action created, so it can be undone.
+  final String? createdCustomerId;
+  final String? createdMeasurementId;
+
+  const ActionResult(
+    this.ok,
+    this.message, {
+    this.executedOrderIds = const [],
+    this.createdCustomerId,
+    this.createdMeasurementId,
+  });
 }
 
 /// Executes a confirmed [ProposedAction] against the chosen orders. Re-fetches

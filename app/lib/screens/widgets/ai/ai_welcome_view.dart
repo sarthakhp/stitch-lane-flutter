@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 import '../../../config/app_config.dart';
+import '../../../domain/services/genie/genie_suggestions.dart';
 
 class AiWelcomeView extends StatelessWidget {
   final void Function(String) onSuggestionTap;
 
-  const AiWelcomeView({super.key, required this.onSuggestionTap});
+  /// Suggestions drawn from the shop's live numbers (see GenieSuggestions).
+  final List<String> suggestions;
 
-  static const _suggestions = [
-    'How many pending orders do I have?',
-    'How much did I earn this month?',
-    'Which customer has the most orders?',
-    'Show orders due this week',
-  ];
+  const AiWelcomeView({
+    super.key,
+    required this.onSuggestionTap,
+    this.suggestions = GenieSuggestions.fallback,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +53,7 @@ class AiWelcomeView extends StatelessWidget {
               spacing: AppConfig.spacing8,
               runSpacing: AppConfig.spacing8,
               alignment: WrapAlignment.center,
-              children: _suggestions.map((s) {
+              children: suggestions.map((s) {
                 return ActionChip(
                   label: Text(s),
                   onPressed: () => onSuggestionTap(s),

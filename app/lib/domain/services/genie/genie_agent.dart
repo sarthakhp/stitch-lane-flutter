@@ -39,6 +39,7 @@ class GenieRequest {
 class GenieResult {
   final String responseText;
   final List<UiComponent> uiComponents;
+  final List<String> quickReplies;
   final List<ProposedAction> proposedActions;
   final List<ToolCallRecord> toolCalls;
   final AiTokenUsage usage;
@@ -53,6 +54,7 @@ class GenieResult {
   const GenieResult({
     required this.responseText,
     required this.uiComponents,
+    this.quickReplies = const [],
     required this.proposedActions,
     required this.toolCalls,
     required this.usage,
@@ -201,7 +203,11 @@ class GenieAgent {
 
     final stoppedEarly = reply.toolCalls.isNotEmpty && !fastFinished;
     final parsed = fastFinished
-        ? (text: GenieStagedReply.forActions(staged), components: <UiComponent>[])
+        ? (
+            text: GenieStagedReply.forActions(staged),
+            components: <UiComponent>[],
+            quickReplies: <String>[],
+          )
         : _parse(reply.contentAsString);
     var text = parsed.text.trim();
     if (text.isEmpty) {
@@ -219,6 +225,7 @@ class GenieAgent {
     return GenieResult(
       responseText: text,
       uiComponents: parsed.components,
+      quickReplies: fastFinished ? const [] : parsed.quickReplies,
       proposedActions: staged,
       toolCalls: records,
       usage: usage,
@@ -293,7 +300,8 @@ class GenieAgent {
     }.toList());
   }
 
-  static ({String text, List<UiComponent> components}) _parse(String raw) {
+  static ({String text, List<UiComponent> components, List<String> quickReplies})
+      _parse(String raw) {
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
       final text = json['response_text'] as String? ?? raw;
@@ -301,9 +309,13 @@ class GenieAgent {
               ?.map((e) => UiComponent.fromJson(e as Map<String, dynamic>))
               .toList() ??
           <UiComponent>[];
-      return (text: text, components: components);
+      final replies = [
+        for (final r in (json['quick_replies'] as List<dynamic>?) ?? const [])
+          if (r is String && r.trim().isNotEmpty) r.trim(),
+      ].take(3).toList();
+      return (text: text, components: components, quickReplies: replies);
     } catch (_) {
-      return (text: raw, components: <UiComponent>[]);
+      return (text: raw, components: <UiComponent>[], quickReplies: <String>[]);
     }
   }
 }

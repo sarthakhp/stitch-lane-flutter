@@ -5,6 +5,7 @@ import 'package:stitch_lane_app/backend/database/sqlite_database.dart';
 import 'package:stitch_lane_app/backend/models/customer.dart';
 import 'package:stitch_lane_app/backend/models/order.dart';
 import 'package:stitch_lane_app/backend/models/order_status.dart';
+import 'package:stitch_lane_app/backend/models/payment_entry.dart';
 import 'package:stitch_lane_app/backend/repositories/sqlite_customer_repository.dart';
 import 'package:stitch_lane_app/backend/repositories/sqlite_measurement_repository.dart';
 import 'package:stitch_lane_app/backend/repositories/sqlite_order_repository.dart';
@@ -30,15 +31,19 @@ class Turn {
   Turn.tools(List<(String, Map<String, dynamic>)> calls) : this._(calls, null);
 
   /// The model answers with the JSON the real one would produce.
-  Turn.answer(String responseText, {List<Map<String, String>> ui = const []})
-      : this._(const [], _json(responseText, ui));
+  Turn.answer(String responseText,
+      {List<Map<String, String>> ui = const [], List<String> replies = const []})
+      : this._(const [], _json(responseText, ui, replies));
 
   /// The model ignores the JSON schema and replies with plain text.
   const Turn.raw(String text) : this._(const [], text);
 
-  static String _json(String text, List<Map<String, String>> ui) {
+  static String _json(String text, List<Map<String, String>> ui,
+      [List<String> replies = const []]) {
     final comps = ui.map((u) => '{"type":"${u['type']}","id":"${u['id']}"}');
-    return '{"response_text":${_q(text)},"ui_components":[${comps.join(',')}]}';
+    final quick = replies.map(_q).join(',');
+    return '{"response_text":${_q(text)},"ui_components":[${comps.join(',')}],'
+        '"quick_replies":[$quick]}';
   }
 
   static String _q(String s) => '"${s.replaceAll('"', r'\"')}"';
@@ -159,6 +164,7 @@ class TestShop {
       created: DateTime(2026, 10, 20),
       value: 800,
       totalPaidAmount: 300,
+      payments: [PaymentEntry(id: 'p0', date: DateTime(2026, 10, 21), amount: 300)],
     ));
     await orders.addOrder(Order(
       id: 'o-priya-kurti',

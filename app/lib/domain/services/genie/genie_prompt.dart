@@ -186,7 +186,11 @@ done from the main device.''';
 
   static const _output = '''
 OUTPUT
-JSON with "response_text" (short, plain text) and "ui_components" (array of
+JSON with "response_text" (short, plain text), "quick_replies" and
+"ui_components". quick_replies: when you ask her a question or she has to
+choose (which Priya, yes or no, a date), give up to 3 short answers she can
+tap, in her own words ("Priya Shah", "Priya Desai", "Tomorrow"); otherwise [].
+ui_components (array of
 {type: customer|order, id: UUID} for things she may want to tap: use ids from
 tool results; customer rows are type customer, order rows are type order;
 never measurement ids). Use [] when nothing applies, and always [] after

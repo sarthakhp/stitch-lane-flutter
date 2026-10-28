@@ -87,6 +87,7 @@ class StandaloneActionRunner {
       dueDates.add(DateTime(due.year, due.month, due.day));
     }
 
+    final isNewCustomer = (params['customerId'] as String?)?.isNotEmpty != true;
     final customer = await _resolveCustomer(params, deps, now);
     if (customer == null) {
       return const ActionResult(false, 'That customer no longer exists.');
@@ -99,29 +100,31 @@ class StandaloneActionRunner {
     final saved = await OrderService.addOrders(
         deps.orderState, deps.orderRepo, orders);
 
-    var measurementSaved = false;
+    String? measurementId;
     final measurement = (params['measurement'] as String?)?.trim() ?? '';
     if (measurement.isNotEmpty) {
+      measurementId = const Uuid().v4();
       await MeasurementService.addMeasurement(
         deps.measurementState,
         deps.measurementRepo,
         Measurement(
-          id: const Uuid().v4(),
+          id: measurementId,
           customerId: customer.id,
           description: measurement,
           created: now,
           modified: now,
         ),
       );
-      measurementSaved = true;
     }
 
     final what = saved.length == 1 ? '1 order' : '${saved.length} orders';
     return ActionResult(
       true,
       'Saved $what for ${customer.name}'
-      '${measurementSaved ? ' and the measurements' : ''}.',
+      '${measurementId != null ? ' and the measurements' : ''}.',
       executedOrderIds: saved.map((o) => o.id).toList(),
+      createdCustomerId: isNewCustomer ? customer.id : null,
+      createdMeasurementId: measurementId,
     );
   }
 
@@ -184,18 +187,20 @@ class StandaloneActionRunner {
       return const ActionResult(false, 'That customer no longer exists.');
     }
     final now = deps.now();
+    final measurementId = const Uuid().v4();
     await MeasurementService.addMeasurement(
       deps.measurementState,
       deps.measurementRepo,
       Measurement(
-        id: const Uuid().v4(),
+        id: measurementId,
         customerId: id,
         description: text,
         created: now,
         modified: now,
       ),
     );
-    return ActionResult(true, 'Saved measurements for ${customer.name}.');
+    return ActionResult(true, 'Saved measurements for ${customer.name}.',
+        createdMeasurementId: measurementId);
   }
 
   static Future<ActionResult> _addCustomer(
@@ -208,18 +213,19 @@ class StandaloneActionRunner {
     }
     final phone = (action.params['phone'] as String?)?.trim();
     final notes = (action.params['notes'] as String?)?.trim();
+    final customerId = const Uuid().v4();
     await CustomerService.addCustomer(
       deps.customerState,
       deps.customerRepo,
       Customer(
-        id: const Uuid().v4(),
+        id: customerId,
         name: name,
         phoneNumber: (phone == null || phone.isEmpty) ? null : phone,
         description: (notes == null || notes.isEmpty) ? null : notes,
         created: deps.now(),
       ),
     );
-    return ActionResult(true, 'Added $name.');
+    return ActionResult(true, 'Added $name.', createdCustomerId: customerId);
   }
 
   /// Human summary of one order line for cards and logs, e.g.

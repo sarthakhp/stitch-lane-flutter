@@ -147,6 +147,18 @@ final List<EvalCase> evalCases = [
     return _expect(asked || staged, 'neither asked nor staged: "${r.responseText}"');
   }),
 
+  // ── asking back ──────────────────────────────────────────────────────────
+  EvalCase('ambiguous message target: asks which, with tappable choices',
+      'priya ko whatsapp pe bol do ki order ready hai', (r) {
+    final asked = r.responseText.contains('?') || r.quickReplies.isNotEmpty;
+    return [
+      ..._expect(asked || r.proposedActions.isNotEmpty, 'neither asked nor drafted'),
+      // If it asks which Priya, the choices should be tappable.
+      ..._expect(!r.responseText.contains('?') || r.quickReplies.isNotEmpty,
+          'asked a question without quick replies: "${r.responseText}"'),
+    ];
+  }),
+
   // ── noisy shop ───────────────────────────────────────────────────────────
   EvalCase('noisy transcript', 'haan ruko ek minute madam aap baithiye uh meena ka suit ready mark kar do chai laana', (r) =>
       _status(r, 'o-meena-suit', 'ready')),

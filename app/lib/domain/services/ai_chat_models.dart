@@ -56,12 +56,17 @@ class AiChatMessage {
   /// Mutated via [copyWith] as the user confirms/cancels them.
   final List<ProposedAction> proposedActions;
 
+  /// Short tappable answers offered with a question (shown on the latest
+  /// reply only, not saved with the chat).
+  final List<String> quickReplies;
+
   AiChatMessage({
     required this.text,
     required this.isUser,
     this.wasVoiceInput = false,
     this.uiComponents = const [],
     this.proposedActions = const [],
+    this.quickReplies = const [],
   });
 
   AiChatMessage copyWith({List<ProposedAction>? proposedActions}) {
@@ -71,6 +76,7 @@ class AiChatMessage {
       wasVoiceInput: wasVoiceInput,
       uiComponents: uiComponents,
       proposedActions: proposedActions ?? this.proposedActions,
+      quickReplies: quickReplies,
     );
   }
 }
@@ -100,11 +106,13 @@ class AiChatResponse {
   final AiTokenUsage usage;
   final List<UiComponent> uiComponents;
   final List<ProposedAction> proposedActions;
+  final List<String> quickReplies;
 
   AiChatResponse({
     required this.text,
     required this.usage,
     this.uiComponents = const [],
     this.proposedActions = const [],
+    this.quickReplies = const [],
   });
 }

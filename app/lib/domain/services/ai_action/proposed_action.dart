@@ -20,7 +20,7 @@ enum ProposedActionKind {
 }
 
 /// Lifecycle of a proposed action in the UI.
-enum ActionStatus { proposed, done, cancelled, failed }
+enum ActionStatus { proposed, done, cancelled, failed, undone }
 
 /// A tappable order candidate shown when the model could not pin down exactly
 /// one order. Carries its own display fields so the action package stays

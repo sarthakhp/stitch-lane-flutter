@@ -105,6 +105,25 @@ void main() {
       expect(model.requests.last.toolResults, hasLength(2));
     });
 
+    test('quick replies come through, trimmed and capped at three', () async {
+      final model = ScriptedModel([
+        Turn.answer('Which Priya?',
+            replies: [' Priya Shah ', 'Priya Desai', '', 'Someone else', 'Fifth']),
+      ]);
+      final r = await shop.agent(model).run(ask('priya ko message'));
+      expect(r.quickReplies, ['Priya Shah', 'Priya Desai', 'Someone else']);
+    });
+
+    test('staging a change carries no quick replies', () async {
+      final model = ScriptedModel([
+        Turn.tools([
+          ('propose_set_status', {'orderIds': ['o-priya-blouse'], 'status': 'ready'})
+        ]),
+      ]);
+      final r = await shop.agent(model).run(ask('priya shah blouse ready'));
+      expect(r.quickReplies, isEmpty);
+    });
+
     test('plain text instead of JSON is still shown', () async {
       final model = ScriptedModel([const Turn.raw('Namaste!')]);
       final r = await shop.agent(model).run(ask('hi'));

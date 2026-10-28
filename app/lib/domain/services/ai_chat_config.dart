@@ -28,6 +28,13 @@ const aiResponseSchema = {
         'required': ['type', 'id'],
       },
     },
+    'quick_replies': {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description':
+          'Up to 3 short tappable answers when you ask her a question or she '
+          'must choose (names, yes/no, dates). Empty otherwise.',
+    },
   },
   'required': ['response_text', 'ui_components'],
 };

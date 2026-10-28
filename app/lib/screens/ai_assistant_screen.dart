@@ -6,6 +6,7 @@ import '../config/app_config.dart';
 import '../constants/app_constants.dart';
 import '../domain/services/ai_action/ai_action_runner.dart';
 import '../domain/services/ai_action/action_labels.dart';
+import '../domain/services/ai_action/action_undo.dart';
 import '../domain/services/ai_action/proposed_action.dart';
 import '../domain/services/ai_action/standalone_action_runner.dart';
 import '../domain/services/ai_action/whatsapp_link.dart';
@@ -15,6 +16,8 @@ import '../domain/services/recordings/recording_store.dart';
 import '../domain/services/ai_gateway/usage_event.dart';
 import '../domain/services/ai_chat_models.dart';
 import '../domain/services/ai_chat_service.dart';
+import '../domain/services/genie/genie_data.dart';
+import '../domain/services/genie/genie_suggestions.dart';
 import '../domain/services/tts_service.dart';
 import '../domain/state/customer_state.dart';
 import '../domain/state/measurement_state.dart';
@@ -25,6 +28,7 @@ import '../domain/state/sync_state.dart';
 import '../presentation/presentation.dart';
 import 'widgets/ai/action/ai_proposed_action_card.dart';
 import 'widgets/ai/action/ai_standalone_action_card.dart';
+import 'widgets/ai/ai_quick_replies.dart';
 import 'widgets/ai/ai_message_bubble.dart';
 import 'widgets/ai/ai_typing_indicator.dart';
 import 'widgets/ai/ai_welcome_view.dart';
@@ -53,6 +57,10 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
   final _chatService = AiChatService();
   final _ttsService = TtsService();
   final _messages = <AiChatMessage>[];
+
+  /// Ways to take back a confirmed change, by action id (memory only).
+  final _undo = <String, ActionUndo>{};
+  List<String> _suggestions = GenieSuggestions.fallback;
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
   bool _isLoading = false;
@@ -74,6 +82,16 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
   void initState() {
     super.initState();
     _loadSavedChat();
+    _loadSuggestions();
+  }
+
+  Future<void> _loadSuggestions() async {
+    try {
+      final snap = await const SqliteGenieData().snapshot(DateTime.now());
+      if (mounted) setState(() => _suggestions = GenieSuggestions.from(snap));
+    } catch (_) {
+      // Generic suggestions are fine; never block the screen on this.
+    }
   }
 
   Future<void> _loadSavedChat() async {
@@ -138,6 +156,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
           wasVoiceInput: wasVoiceInput,
           uiComponents: response.uiComponents,
           proposedActions: response.proposedActions,
+          quickReplies: response.quickReplies,
         ));
         _isLoading = false;
       });
@@ -185,6 +204,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     final wasVoice = _messages[messageIndex].wasVoiceInput;
     final ttsSpeaker = context.read<SettingsState>().settings.ttsSpeaker;
 
+    final before = await ActionUndo.snapshotOrders(orderRepo.getOrderById, orderIds);
     final result = await AiActionRunner.run(
       action,
       orderIds: orderIds,
@@ -192,6 +212,14 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       orderRepo: orderRepo,
     );
     final status = result.ok ? ActionStatus.done : ActionStatus.failed;
+    if (result.ok) {
+      _undo[action.id] = ActionUndo.forOrders(
+        before: before,
+        changedIds: result.executedOrderIds,
+        state: orderState,
+        repo: orderRepo,
+      );
+    }
 
     _applyActionOutcome(messageIndex, action.id, status, result.message,
         executedOrderIds: result.executedOrderIds);
@@ -223,6 +251,8 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       result = await StandaloneActionRunner.run(edited, deps);
     }
     final status = result.ok ? ActionStatus.done : ActionStatus.failed;
+    final undo = ActionUndo.forStandalone(action: edited, result: result, deps: deps);
+    if (undo != null) _undo[edited.id] = undo;
     _applyActionOutcome(messageIndex, edited.id, status, result.message,
         executedOrderIds: result.executedOrderIds);
     await _chatService.updateActionOutcome(edited.id, status,
@@ -245,6 +275,38 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
           : const ActionResult(false, 'Could not open WhatsApp.');
     } catch (_) {
       return const ActionResult(false, 'Could not open WhatsApp.');
+    }
+  }
+
+  /// The Undo button for a finished action, or null once it is too late.
+  Future<void> Function()? _undoFor(int messageIndex, ProposedAction action) {
+    final undo = _undo[action.id];
+    if (undo == null || undo.isExpired || action.status != ActionStatus.done) {
+      return null;
+    }
+    return () => _undoAction(messageIndex, action, undo);
+  }
+
+  Future<void> _undoAction(
+      int messageIndex, ProposedAction action, ActionUndo undo) async {
+    String message;
+    try {
+      message = await undo.run();
+    } catch (_) {
+      message = 'Could not undo that.';
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+      return;
+    }
+    _undo.remove(action.id);
+    _applyActionOutcome(messageIndex, action.id, ActionStatus.undone, message);
+    await _chatService.updateActionOutcome(action.id, ActionStatus.undone,
+        resultMessage: message);
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -301,6 +363,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       setState(() {
         _messages.clear();
       });
+      _loadSuggestions();
     }
   }
 
@@ -348,7 +411,10 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
         children: [
           Expanded(
             child: _messages.isEmpty
-                ? AiWelcomeView(onSuggestionTap: _sendMessage)
+                ? AiWelcomeView(
+                    onSuggestionTap: _sendMessage,
+                    suggestions: _suggestions,
+                  )
                 : _buildMessageList(context),
           ),
           _buildTokenUsage(context),
@@ -414,6 +480,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
                             onConfirm: (edited) =>
                                 _confirmStandalone(index, edited),
                             onCancel: (a) => _cancelAction(index, a),
+                            onUndo: _undoFor(index, action),
                           )
                         : AiProposedActionCard(
                             key: ValueKey(action.id),
@@ -422,11 +489,25 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
                                 _confirmAction(index, a, orderIds),
                             onCancel: (a) => _cancelAction(index, a),
                             onOpen: _openOrder,
+                            onUndo: _undoFor(index, action),
                           ),
                 ],
               );
         final isLastMessage = index == _messages.length - 1;
         if (!isLastMessage) return content;
+        final withReplies = (message.isUser || message.quickReplies.isEmpty)
+            ? content
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  content,
+                  AiQuickReplies(
+                    replies: message.quickReplies,
+                    enabled: !_isLoading,
+                    onTap: _sendMessage,
+                  ),
+                ],
+              );
         return TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.0, end: 1.0),
           duration: const Duration(milliseconds: 300),
@@ -440,7 +521,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
               ),
             );
           },
-          child: content,
+          child: withReplies,
         );
       },
     );

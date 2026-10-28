@@ -14,11 +14,15 @@ class AiStandaloneActionCard extends StatefulWidget {
   final Future<void> Function(ProposedAction edited) onConfirm;
   final void Function(ProposedAction action) onCancel;
 
+  /// Shown on a finished card while the change can still be taken back.
+  final Future<void> Function()? onUndo;
+
   const AiStandaloneActionCard({
     super.key,
     required this.action,
     required this.onConfirm,
     required this.onCancel,
+    this.onUndo,
   });
 
   @override
@@ -86,13 +90,20 @@ class _AiStandaloneActionCardState extends State<AiStandaloneActionCard> {
     if (mounted) setState(() => _running = false);
   }
 
+  Future<void> _undo() async {
+    setState(() => _running = true);
+    await widget.onUndo?.call();
+    if (mounted) setState(() => _running = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final status = _action.status;
     final done = status == ActionStatus.done;
-    final cancelled = status == ActionStatus.cancelled;
+    final undone = status == ActionStatus.undone;
+    final cancelled = status == ActionStatus.cancelled || undone;
     final failed = status == ActionStatus.failed;
     final resolved = done || cancelled;
 
@@ -128,6 +139,15 @@ class _AiStandaloneActionCardState extends State<AiStandaloneActionCard> {
             const SizedBox(height: AppConfig.spacing8),
             _buttons(failed),
           ],
+          if (done && widget.onUndo != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _running ? null : _undo,
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Undo'),
+              ),
+            ),
         ],
       ),
     );
@@ -144,9 +164,11 @@ class _AiStandaloneActionCardState extends State<AiStandaloneActionCard> {
                 size: 18, color: scheme.primary);
     final title = done
         ? (_action.resultMessage ?? '${ActionLabels.changeSummary(_action)} — done.')
-        : cancelled
-            ? '${ActionLabels.changeSummary(_action)} — Cancelled'
-            : ActionLabels.changeSummary(_action);
+        : _action.status == ActionStatus.undone
+            ? '${ActionLabels.changeSummary(_action)} — Undone'
+            : cancelled
+                ? '${ActionLabels.changeSummary(_action)} — Cancelled'
+                : ActionLabels.changeSummary(_action);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -170,7 +192,8 @@ class _AiStandaloneActionCardState extends State<AiStandaloneActionCard> {
     final muted = theme.textTheme.bodySmall
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final readOnly = _action.status == ActionStatus.done ||
-        _action.status == ActionStatus.cancelled;
+        _action.status == ActionStatus.cancelled ||
+        _action.status == ActionStatus.undone;
 
     switch (_action.kind) {
       case ProposedActionKind.createOrders:
