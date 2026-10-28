@@ -31,7 +31,7 @@ class DirectGeminiModel implements GenieModel {
   Future<GenieModelReply> generate({
     required List<ChatMessage> messages,
     required List<ToolSpec> tools,
-    required Map<String, dynamic> responseSchema,
+    Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
   }) async {
@@ -39,8 +39,10 @@ class DirectGeminiModel implements GenieModel {
       'contents': GeminiRestSerializer.serializeContents(messages),
       'systemInstruction': GeminiRestSerializer.serializeSystemInstruction(messages),
       'generationConfig': {
-        'responseMimeType': 'application/json',
-        'responseSchema': responseSchema,
+        if (responseSchema != null) ...{
+          'responseMimeType': 'application/json',
+          'responseSchema': responseSchema,
+        },
         'thinkingConfig': {'thinkingLevel': thinkingLevel},
       },
       if (!forceTextOnly && tools.isNotEmpty)

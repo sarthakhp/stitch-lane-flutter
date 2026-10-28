@@ -13,6 +13,11 @@ import '../ai_chat_models.dart';
 import '../ai_gateway/ai_error.dart';
 import '../ai_gateway/ai_gateway.dart';
 import '../ai_gateway/usage_event.dart';
+import '../genie/genie_data.dart';
+import '../genie/genie_model.dart';
+import '../genie/genie_registry.dart';
+import '../genie/genie_tool.dart';
+import '../genie/tools/read_tools.dart';
 import 'order_creator_prompts.dart';
 import 'order_creator_tools.dart';
 
@@ -65,8 +70,34 @@ class OrderCreatorAgent {
   static const _perInvokeTimeout = Duration(seconds: 45);
 
   final String modelName;
+  final GenieModel _model;
+  final GenieData _data;
 
-  OrderCreatorAgent({this.modelName = defaultAiChatModel});
+  /// The agent may look up the customer's saved measurements, so "same as
+  /// last time" works without the tailor dictating them again.
+  static final _measurementsTool =
+      GenieToolRegistry.standard()[GenieReadToolNames.getMeasurements]!;
+
+  static const _readToolsNote = '''
+
+LOOKING THINGS UP
+- get_measurements() returns this customer's saved measurement records, newest
+  first. Call it when the tailor says the measurements are the same as before
+  ("same as last time", "purane naap"), then use that text for the new
+  measurement (add_measurement) instead of asking again. Never invent
+  measurements.''';
+
+  OrderCreatorAgent({
+    this.modelName = defaultAiChatModel,
+    GenieModel? model,
+    GenieData data = const SqliteGenieData(),
+  })  : _model = model ??
+            GatewayGenieModel(
+              modelName: modelName,
+              callerTag: UsageCallerTags.orderCreator,
+              perCallTimeout: _perInvokeTimeout,
+            ),
+        _data = data;
 
   /// Run one turn. Pass [transcript] for the initial dump or [feedback] for
   /// a refinement turn (or both, though usually only one is non-empty).
@@ -81,10 +112,11 @@ class OrderCreatorAgent {
     final tools = OrderCreatorTools(initial: draft);
 
     final systemPrompt = OrderCreatorPrompts.build(
-      customerName: customer.name,
-      draftJson: jsonEncode(tools.draft.toJson()),
-      conversation: _conversationBlock(conversation),
-    );
+          customerName: customer.name,
+          draftJson: jsonEncode(tools.draft.toJson()),
+          conversation: _conversationBlock(conversation),
+        ) +
+        _readToolsNote;
 
     final userMessage = _buildUserMessage(transcript: transcript, feedback: feedback);
     if (userMessage.isEmpty) {
@@ -129,7 +161,9 @@ class OrderCreatorAgent {
             data: call.arguments,
           ));
 
-          final toolResult = tools.dispatch(call.name, call.arguments);
+          final toolResult = call.name == GenieReadToolNames.getMeasurements
+              ? await _lookUpMeasurements(customer)
+              : tools.dispatch(call.name, call.arguments);
 
           onLog?.call(AgentLogEntry(
             kind: AgentLogKind.toolResult,
@@ -213,24 +247,22 @@ class OrderCreatorAgent {
     required String runId,
     bool forceTextOnly = false,
   }) async {
-    final r = await AiGateway.instance
-        .chatViaWorker(
-          messages: history,
-          modelName: modelName,
-          runId: runId,
-          tools: OrderCreatorTools.specs,
-          forceTextOnly: forceTextOnly,
-          callerTag: UsageCallerTags.orderCreator,
-        )
-        .timeout(_perInvokeTimeout);
-    return (
-      message: r.message,
-      usage: AiTokenUsage(
-        promptTokens: r.usage.promptTokens,
-        responseTokens: r.usage.responseTokens,
-        totalTokens: r.usage.totalTokens,
-      ),
+    final r = await _model.generate(
+      messages: history,
+      tools: [...OrderCreatorTools.specs, _measurementsTool.spec],
+      runId: runId,
+      forceTextOnly: forceTextOnly,
     );
+    return (message: r.message, usage: r.usage);
+  }
+
+  /// Always for the customer of this session, whatever id the model passed.
+  Future<Map<String, dynamic>> _lookUpMeasurements(Customer customer) async {
+    final out = await _measurementsTool.run(
+      {'customerId': customer.id},
+      GenieToolEnv(data: _data, now: DateTime.now()),
+    );
+    return jsonDecode(out.content) as Map<String, dynamic>;
   }
 
   // ── helpers ───────────────────────────────────────────────────────────────

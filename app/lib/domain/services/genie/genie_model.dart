@@ -17,7 +17,7 @@ abstract class GenieModel {
   Future<GenieModelReply> generate({
     required List<ChatMessage> messages,
     required List<ToolSpec> tools,
-    required Map<String, dynamic> responseSchema,
+    Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
   });
@@ -28,11 +28,13 @@ abstract class GenieModel {
 class GatewayGenieModel implements GenieModel {
   final String modelName;
   final String thinkingLevel;
+  final String callerTag;
   final Duration perCallTimeout;
 
   const GatewayGenieModel({
     required this.modelName,
     this.thinkingLevel = 'minimal',
+    this.callerTag = UsageCallerTags.chat,
     this.perCallTimeout = const Duration(seconds: 30),
   });
 
@@ -40,7 +42,7 @@ class GatewayGenieModel implements GenieModel {
   Future<GenieModelReply> generate({
     required List<ChatMessage> messages,
     required List<ToolSpec> tools,
-    required Map<String, dynamic> responseSchema,
+    Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
   }) async {
@@ -53,7 +55,7 @@ class GatewayGenieModel implements GenieModel {
           responseSchema: responseSchema,
           forceTextOnly: forceTextOnly,
           thinkingLevel: thinkingLevel,
-          callerTag: UsageCallerTags.chat,
+          callerTag: callerTag,
         )
         .timeout(perCallTimeout);
     return GenieModelReply(

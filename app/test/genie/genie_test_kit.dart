@@ -58,7 +58,7 @@ class ScriptedModel implements GenieModel {
   Future<GenieModelReply> generate({
     required List<ChatMessage> messages,
     required List<ToolSpec> tools,
-    required Map<String, dynamic> responseSchema,
+    Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
   }) async {
