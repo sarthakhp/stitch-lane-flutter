@@ -27,6 +27,10 @@ class IntegrationKit {
   final String dbName;
   late final Directory docs;
 
+  /// For files a test creates outside the app's folders (zips). Deleted by
+  /// [cleanUp], so tests leave nothing in the system temp folder.
+  late final Directory scratch;
+
   final customers = SqliteCustomerRepository();
   final orders = SqliteOrderRepository();
   final measurements = SqliteMeasurementRepository();
@@ -38,19 +42,35 @@ class IntegrationKit {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SqliteDatabase.databaseNameForTesting = dbName;
-    docs = Directory.systemTemp.createTempSync('integration_docs_');
+    scratch = Directory.systemTemp.createTempSync('integration_scratch_');
+    docs = Directory('${scratch.path}/docs')..createSync();
     PathProviderPlatform.instance = _FakePathProvider(docs.path);
     // A restore must not start downloading from Drive in tests.
     BackupService.afterRestore = () async {};
   }
 
   /// Call from `setUp`: an empty, freshly created database.
-  Future<void> freshDatabase() async {
+  ///
+  /// [openDatabase] false leaves the file absent, for tests that write an
+  /// old-version database file themselves before the app first opens it.
+  Future<void> freshDatabase({bool openDatabase = true}) async {
     await SqliteDatabase.deleteDb();
     SyncConfig.setEnabled(false);
+    // Photos, recordings, staging and exports from an earlier test.
+    for (final e in docs.listSync()) {
+      e.deleteSync(recursive: true);
+    }
+    // The app opens its database at start-up, so on a real phone the file
+    // always exists (empty on a fresh install).
+    if (openDatabase) await SqliteDatabase.database;
   }
 
   Future<void> tearDown() => SqliteDatabase.deleteDb();
+
+  /// Call once from `tearDownAll`.
+  void cleanUp() {
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+  }
 
   /// Path of the database file the app code will open.
   Future<String> get dbFilePath async =>

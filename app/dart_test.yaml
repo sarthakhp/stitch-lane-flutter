@@ -1,3 +1,6 @@
 tags:
   live:
     # Real-model evals: run on purpose with GEMINI_API_KEY set.
+  heavy:
+    # Large-data tests (memory use of a ~300 MB backup). Skipped by
+    # scripts/check.sh; run with: flutter test --tags heavy

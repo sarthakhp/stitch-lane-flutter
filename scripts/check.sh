@@ -40,7 +40,8 @@ step() {
 
 if [[ $run_app -eq 1 ]]; then
   step "flutter analyze" bash -c 'cd app && flutter analyze --no-fatal-infos'
-  step "flutter test"    bash -c 'cd app && flutter test'
+  # The ~300 MB memory test (--tags heavy) is left to CI and manual runs.
+  step "flutter test"    bash -c 'cd app && flutter test -x heavy'
 fi
 
 if [[ $run_worker -eq 1 ]]; then

@@ -38,7 +38,13 @@ jobs:
 
       - name: flutter test
         working-directory: app
-        run: flutter test
+        run: flutter test -x heavy
+
+      # Builds a ~300 MB backup, exports, verifies and imports it, and fails if
+      # memory use grows anywhere near the size of the backup.
+      - name: flutter test (large backup memory)
+        working-directory: app
+        run: flutter test --tags heavy
 
   worker:
     runs-on: ubuntu-latest

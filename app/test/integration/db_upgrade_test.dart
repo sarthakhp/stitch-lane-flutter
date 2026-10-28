@@ -14,7 +14,8 @@ import 'integration_kit.dart';
 void main() {
   final kit = IntegrationKit('test_db_upgrade.db');
   setUpAll(kit.setUpAll);
-  setUp(kit.freshDatabase);
+  tearDownAll(kit.cleanUp);
+  setUp(() => kit.freshDatabase(openDatabase: false));
   tearDown(kit.tearDown);
 
   final v13Schema = File('test/fixtures/db_schema_v13.sql')

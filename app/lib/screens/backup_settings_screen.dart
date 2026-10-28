@@ -343,13 +343,14 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     final backupState = context.read<BackupState>();
     try {
       backupState.setLoading(true);
+      final ZipExportResult result;
       if (source == _ExportSource.local) {
         final customerRepository = context.read<CustomerRepository>();
         final orderRepository = context.read<OrderRepository>();
         final measurementRepository = context.read<MeasurementRepository>();
         final settingsRepository = context.read<SettingsRepository>();
         final measurementFieldRepository = context.read<MeasurementFieldRepository>();
-        await BackupExportService.exportLocalBackupAsZip(
+        result = await BackupExportService.exportLocalBackupAsZip(
           customerRepository: customerRepository,
           orderRepository: orderRepository,
           measurementRepository: measurementRepository,
@@ -362,7 +363,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
           },
         );
       } else {
-        await BackupExportService.exportDriveBackupAsZip(
+        result = await BackupExportService.exportDriveBackupAsZip(
           onProgress: (status) {
             if (context.mounted) {
               backupState.setDetailedProgress(0.5, status);
@@ -371,6 +372,11 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
         );
       }
       backupState.setLoading(false);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result.summary), duration: const Duration(seconds: 8)),
+        );
+      }
     } catch (e) {
       backupState.setError('Export failed: ${e.toString()}');
       if (context.mounted) {
@@ -468,7 +474,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Backup imported successfully'),
+            content: Text(_importedMessage(result.metadata)),
             backgroundColor: Theme.of(context).colorScheme.primary,
           ),
         );
@@ -483,7 +489,18 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
           ),
         );
       }
+    } finally {
+      // The picker keeps its own copy of the zip in the app cache; free it.
+      await BackupImportService.releasePickedFile();
     }
+  }
+
+  static String _importedMessage(Map<String, dynamic>? m) {
+    final kept = (m?['oldCopiesKept'] as int?) ?? 0;
+    final base = 'Backup imported: ${m?['customerCount']} customers, '
+        '${m?['orderCount']} orders, ${m?['imageCount']} photos, '
+        '${m?['audioCount']} recordings.';
+    return kept > 0 ? '$base $kept existing file(s) were kept as .replaced.' : base;
   }
 
   Future<void> _reloadAllStates(BuildContext context) async {

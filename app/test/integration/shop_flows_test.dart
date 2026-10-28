@@ -16,6 +16,7 @@ import 'integration_kit.dart';
 void main() {
   final kit = IntegrationKit('test_shop_flows.db');
   setUpAll(kit.setUpAll);
+  tearDownAll(kit.cleanUp);
   setUp(kit.freshDatabase);
   tearDown(kit.tearDown);
 

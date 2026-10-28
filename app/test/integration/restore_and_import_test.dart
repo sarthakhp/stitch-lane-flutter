@@ -16,6 +16,7 @@ import 'integration_kit.dart';
 void main() {
   final kit = IntegrationKit('test_restore_import.db');
   setUpAll(kit.setUpAll);
+  tearDownAll(kit.cleanUp);
   setUp(kit.freshDatabase);
   tearDown(kit.tearDown);
 
@@ -38,7 +39,7 @@ void main() {
 
   String zipPath(Archive archive) {
     final bytes = ZipEncoder().encode(archive);
-    final file = File('${Directory.systemTemp.createTempSync('zip_').path}/backup.zip')
+    final file = File('${kit.scratch.createTempSync('zip_').path}/backup.zip')
       ..writeAsBytesSync(bytes);
     return file.path;
   }
@@ -122,11 +123,11 @@ void main() {
       final validation = await BackupImportService.validateZip(zip);
 
       expect(validation.success, isFalse);
-      expect(validation.error, contains('Incompatible'));
+      expect(validation.error, contains('version'));
     });
 
     test('a file that is not a zip is refused', () async {
-      final f = File('${Directory.systemTemp.createTempSync('nz_').path}/x.zip')
+      final f = File('${kit.scratch.createTempSync('nz_').path}/x.zip')
         ..writeAsStringSync('this is not a zip');
       expect((await BackupImportService.validateZip(f.path)).success, isFalse);
       expect((await BackupImportService.validateZip('/no/such/file.zip')).success, isFalse);

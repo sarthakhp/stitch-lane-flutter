@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../backend/backend.dart';
-import '../../constants/app_constants.dart';
 import '../../utils/app_logger.dart';
 import 'audio_backup_recorder.dart';
+import 'backup_safety/backup_drill.dart';
 import 'backup_service.dart';
+import 'backup_zip/backup_zip_reader.dart';
+import 'backup_zip/media_placer.dart';
 import 'image_storage_service.dart';
 
 class BackupImportResult {
@@ -27,29 +28,35 @@ class BackupImportResult {
       BackupImportResult._(success: false, error: null);
 }
 
-/// Holds pre-validated zip contents ready to be imported.
-/// This is extracted and validated BEFORE any existing data is touched.
-class _ValidatedZipContents {
-  final String backupJson;
-  final Map<String, dynamic> metadata;
-  final Map<String, List<int>> imageFiles; // filename -> bytes
-  final Map<String, List<int>> audioFiles; // filename -> bytes
-
-  _ValidatedZipContents({
-    required this.backupJson,
-    required this.metadata,
-    required this.imageFiles,
-    required this.audioFiles,
-  });
-}
-
+/// Imports a backup zip. See BACKUP_ZIP_DESIGN.md for the reasoning; in short:
+/// nothing on the phone changes until the whole zip has been verified, local
+/// files are never destroyed, memory use is one file at a time, and the data
+/// swap is a single transaction.
 class BackupImportService {
+  BackupImportService._();
 
   /// Rewrites a media path stored on the (possibly different) source device to
   /// this device's [dir], keyed by file name — so images and audio restore
   /// correctly regardless of the original install's absolute paths.
   static String localMediaPath(String dir, String storedPath) =>
       '$dir/${storedPath.split('/').last}';
+
+  /// Folder the files are verified in before they are moved into place.
+  static Future<Directory> _stagingDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    return Directory('${docs.path}/import_staging');
+  }
+
+  /// A kill during an earlier import can leave staged files behind; they are
+  /// only ever copies, so they are simply removed.
+  static Future<void> _clearStaging() async {
+    try {
+      final dir = await _stagingDir();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (e) {
+      AppLogger.warning('BackupImport: could not clear staging: $e');
+    }
+  }
 
   /// Step 1: Pick a zip file. Returns null if user cancels.
   static Future<String?> pickZipFile() async {
@@ -60,183 +67,130 @@ class BackupImportService {
     return result?.files.single.path;
   }
 
-  /// Step 2: Validate the zip and extract metadata (without touching any app data).
-  /// Returns metadata for the confirmation dialog.
-  static Future<BackupImportResult> validateZip(String zipPath) async {
+  /// The picker copies the chosen file into the app's cache first; a 270 MB
+  /// backup would otherwise sit there until the OS cleans it.
+  static Future<void> releasePickedFile() async {
     try {
-      final contents = await _extractAndValidate(zipPath);
-      return BackupImportResult.success(contents.metadata);
+      await FilePicker.platform.clearTemporaryFiles();
+    } catch (_) {}
+  }
+
+  /// Step 2: Check the zip's structure and data (reads no photos, changes
+  /// nothing) and return what it holds, for the confirmation dialog.
+  static Future<BackupImportResult> validateZip(String zipPath) async {
+    OpenedBackupZip? zip;
+    try {
+      zip = await BackupZipReader.open(zipPath);
+      return BackupImportResult.success(_describe(zip, _drill(zip)));
+    } on BackupZipException catch (e) {
+      return BackupImportResult.failed(e.message);
     } catch (e) {
-      return BackupImportResult.failed(e.toString());
+      return BackupImportResult.failed('The backup could not be read: $e');
+    } finally {
+      await zip?.close();
     }
   }
 
-  /// Step 3: Perform the actual import, after the user confirmed.
-  ///
-  /// Order is chosen so a failure at any point loses nothing: the zip is fully
-  /// validated first, a safety snapshot of the current data is taken, photos
-  /// and recordings are written (only adds files), and finally the data is
-  /// replaced in ONE database transaction (the same path as a Drive restore),
-  /// so it either fully replaces the data or leaves it exactly as it was.
+  static BackupDrillResult _drill(OpenedBackupZip zip) {
+    // Local counts are irrelevant here: the user is deliberately replacing
+    // this phone's data, so "smaller than what is on the phone" is no signal.
+    final drill = BackupDrill.check(zip.dataJson, localCustomers: 0, localOrders: 0);
+    if (!drill.ok) throw BackupZipException(drill.summary);
+    return drill;
+  }
+
+  static Map<String, dynamic> _describe(OpenedBackupZip zip, BackupDrillResult drill) {
+    var version = '', timestamp = '';
+    try {
+      final top = jsonDecode(zip.dataJson) as Map<String, dynamic>;
+      version = '${top['version'] ?? ''}';
+      timestamp = '${top['timestamp'] ?? ''}';
+    } catch (_) {}
+    return {
+      'version': version,
+      'timestamp': timestamp,
+      'customerCount': drill.customers,
+      'orderCount': drill.orders,
+      'measurementCount': drill.measurements,
+      'imageCount': zip.imageCount,
+      'audioCount': zip.audioCount,
+      'checksummed': zip.manifest != null,
+    };
+  }
+
+  /// Step 3: Perform the import, after the user confirmed.
   static Future<BackupImportResult> importFromZip(
     String zipPath, {
     void Function(String status)? onProgress,
   }) async {
-    onProgress?.call('Validating backup file...');
-    final _ValidatedZipContents contents;
+    await _clearStaging();
+    OpenedBackupZip? zip;
     try {
-      contents = await _extractAndValidate(zipPath);
-    } catch (e) {
-      return BackupImportResult.failed('Invalid backup file: $e');
-    }
+      onProgress?.call('Opening the backup file...');
+      zip = await BackupZipReader.open(zipPath);
+      final drill = _drill(zip);
 
-    onProgress?.call('Saving a safety copy of your current data...');
-    final snapshot = await DbSnapshotService.snapshotNow();
-    if (snapshot == null) {
-      return BackupImportResult.failed(
-        'Could not save a safety copy of your current data first, so nothing '
-        'was changed.',
+      onProgress?.call('Saving a safety copy of your current data...');
+      if (await DbSnapshotService.snapshotNow() == null) {
+        return BackupImportResult.failed(
+          'Could not save a safety copy of your current data first, so nothing '
+          'was changed.',
+        );
+      }
+
+      // Everything is checked in staging BEFORE any live file or row changes.
+      final staging = await _stagingDir();
+      final staged = await zip.stage(staging, onProgress: onProgress);
+
+      // Only additive placement before the swap: if the swap fails, nothing the
+      // app was using has changed.
+      final plan = await MediaPlacer.placeAdditive(
+        staged,
+        imagesDir: await ImageStorageService.imagesDirectory(),
+        audioDir: await AudioBackupRecorder.backupsDirectory(),
+        onProgress: onProgress,
       );
-    }
-
-    try {
-      await _writeMedia(contents, onProgress);
 
       onProgress?.call('Restoring data...');
       // The zip carries its own photos and recordings, so there is nothing for
       // the Drive media download to fetch afterwards.
-      await BackupService.restoreBackup(contents.backupJson, hydrateMedia: false);
+      await BackupService.restoreBackup(zip.dataJson, hydrateMedia: false);
 
-      // Log any images the orders reference but the zip did not contain.
-      // Import never deletes local image files.
+      // The data now matches the zip; a different local file that had one of
+      // its names is set aside (never deleted) and the zip's file takes over.
+      final placement = plan.done.plus(await MediaPlacer.placeClashes(plan));
+
       final restoredOrders =
           await RepositoryFactory.createOrderRepository().getAllOrders();
       await ImageStorageService.verifyReferencedImages(restoredOrders);
 
-      AppLogger.info('BackupImport: Import completed successfully');
-      return BackupImportResult.success(contents.metadata);
+      AppLogger.info(
+        'BackupImport: done. ${placement.placed} files placed, '
+        '${placement.identicalSkipped} already present, '
+        '${placement.oldCopiesKept} different old copies kept.',
+      );
+      return BackupImportResult.success({
+        ..._describe(zip, drill),
+        'filesPlaced': placement.placed,
+        'filesAlreadyPresent': placement.identicalSkipped,
+        'oldCopiesKept': placement.oldCopiesKept,
+      });
+    } on BackupZipException catch (e) {
+      AppLogger.warning('BackupImport: refused: ${e.message}');
+      return BackupImportResult.failed(e.message);
+    } on FileSystemException catch (e) {
+      AppLogger.error('BackupImport: file error; data unchanged', e);
+      final full = e.osError?.errorCode == 28; // ENOSPC
+      return BackupImportResult.failed(full
+          ? 'There is not enough free space on this device to import the backup. Nothing was changed.'
+          : 'Import failed while writing files: ${e.message}. Your data was not changed.');
     } catch (e) {
-      // The database change is atomic, so nothing was half-applied.
-      AppLogger.error('BackupImport: Import failed; data unchanged', e);
+      // The data swap is one transaction, so nothing is half-applied.
+      AppLogger.error('BackupImport: import failed; data unchanged', e);
       return BackupImportResult.failed('Import failed: $e');
+    } finally {
+      await zip?.close();
+      await _clearStaging();
     }
-  }
-
-  /// Writes the zip's photos and recordings into the folders the restored
-  /// records will point at. Only adds files, so it is safe to do before the
-  /// data is replaced.
-  static Future<void> _writeMedia(
-    _ValidatedZipContents contents,
-    void Function(String status)? onProgress,
-  ) async {
-    if (contents.imageFiles.isNotEmpty) {
-      onProgress?.call('Restoring ${contents.imageFiles.length} images...');
-      final appDir = await getApplicationDocumentsDirectory();
-      final imagesDir =
-          Directory('${appDir.path}/${AppConstants.imagesFolderName}');
-      if (!await imagesDir.exists()) await imagesDir.create(recursive: true);
-      for (final entry in contents.imageFiles.entries) {
-        await File('${imagesDir.path}/${entry.key}').writeAsBytes(entry.value);
-      }
-    }
-    if (contents.audioFiles.isNotEmpty) {
-      onProgress?.call('Restoring ${contents.audioFiles.length} audio files...');
-      final audioDir = (await AudioBackupRecorder.backupsDirectory()).path;
-      for (final entry in contents.audioFiles.entries) {
-        await File('$audioDir/${entry.key}').writeAsBytes(entry.value);
-      }
-    }
-  }
-
-  /// Extracts zip and validates contents WITHOUT touching any app data.
-  static Future<_ValidatedZipContents> _extractAndValidate(String zipPath) async {
-    final file = File(zipPath);
-    if (!await file.exists()) {
-      throw Exception('File not found: $zipPath');
-    }
-
-    final bytes = await file.readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes);
-
-    // Find backup JSON
-    final jsonFile = archive.files.where(
-      (f) => f.name == AppConstants.backupFileName || f.name.endsWith('/${AppConstants.backupFileName}'),
-    ).firstOrNull;
-
-    if (jsonFile == null) {
-      throw Exception('No ${AppConstants.backupFileName} found in zip');
-    }
-
-    final backupJson = utf8.decode(jsonFile.content as List<int>);
-
-    // Validate JSON structure
-    final backupData = jsonDecode(backupJson) as Map<String, dynamic>;
-    if (!backupData.containsKey('version')) {
-      throw Exception('Invalid backup: missing version');
-    }
-    if (!backupData.containsKey('boxes')) {
-      throw Exception('Invalid backup: missing data');
-    }
-    final version = backupData['version'] as String;
-    if (version != '1.0.0') {
-      throw Exception('Incompatible backup version: $version');
-    }
-
-    // Extract metadata
-    final metadata = backupData['metadata'] as Map<String, dynamic>? ?? {};
-    final enrichedMetadata = {
-      'version': backupData['version'],
-      'timestamp': backupData['timestamp'],
-      'customerCount': metadata['customerCount'] ?? 0,
-      'orderCount': metadata['orderCount'] ?? 0,
-      'measurementCount': metadata['measurementCount'] ?? 0,
-    };
-
-    // Log all files in archive for debugging
-    AppLogger.info(
-      'BackupImport: Zip contains ${archive.files.length} entries: '
-      '${archive.files.map((f) => '${f.name} (isFile=${f.isFile}, size=${f.size})').join(', ')}',
-    );
-
-    // Extract image files (handle wrapper folder: images/x.jpg or folder/images/x.jpg)
-    final Map<String, List<int>> imageFiles = {};
-    for (final archiveFile in archive.files) {
-      if (!archiveFile.isFile) continue;
-      final imagesIdx = archiveFile.name.indexOf('images/');
-      if (imagesIdx != -1) {
-        final fileName = archiveFile.name.substring(imagesIdx + 'images/'.length);
-        if (fileName.isNotEmpty && !fileName.startsWith('.')) {
-          imageFiles[fileName] = archiveFile.content as List<int>;
-        }
-      }
-    }
-    enrichedMetadata['imageCount'] = imageFiles.length;
-
-    // Extract audio files (handle wrapper folder: audios/x.m4a or folder/audios/x.m4a)
-    final Map<String, List<int>> audioFiles = {};
-    for (final archiveFile in archive.files) {
-      if (!archiveFile.isFile) continue;
-      final audiosIdx = archiveFile.name.indexOf('audios/');
-      if (audiosIdx != -1) {
-        final fileName = archiveFile.name.substring(audiosIdx + 'audios/'.length);
-        if (fileName.isNotEmpty && !fileName.startsWith('.')) {
-          audioFiles[fileName] = archiveFile.content as List<int>;
-        }
-      }
-    }
-    enrichedMetadata['audioCount'] = audioFiles.length;
-
-    AppLogger.info(
-      'BackupImport: Validated zip - ${enrichedMetadata['customerCount']} customers, '
-      '${enrichedMetadata['orderCount']} orders, ${enrichedMetadata['measurementCount']} measurements, '
-      '${imageFiles.length} images, ${audioFiles.length} audio files',
-    );
-
-    return _ValidatedZipContents(
-      backupJson: backupJson,
-      metadata: enrichedMetadata,
-      imageFiles: imageFiles,
-      audioFiles: audioFiles,
-    );
   }
 }

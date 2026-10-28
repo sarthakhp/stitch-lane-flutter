@@ -64,7 +64,7 @@ jobs:
 
       - name: flutter test
         working-directory: app
-        run: flutter test
+        run: flutter test -x heavy
 
       # Universal (all ABIs) — biggest but installs on anything.
       - name: Build universal release APK
