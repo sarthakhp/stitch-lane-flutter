@@ -23,6 +23,17 @@ class ActionLabels {
         return 'Set price to ₹${action.params['value']}';
       case ProposedActionKind.setDueDate:
         return 'Change due date to ${prettyDate(action.params['dueDate'] as String?)}';
+      case ProposedActionKind.addOrderNote:
+        return 'Add note';
+      case ProposedActionKind.createOrders:
+        final n = (action.params['orders'] as List?)?.length ?? 0;
+        return 'New ${n == 1 ? 'order' : '$n orders'} for ${action.params['customerName']}';
+      case ProposedActionKind.addMeasurement:
+        return 'Save measurements for ${action.params['customerName']}';
+      case ProposedActionKind.addCustomer:
+        return 'Add customer ${action.params['name']}';
+      case ProposedActionKind.sendMessage:
+        return 'Message ${action.params['customerName']}';
     }
   }
 
@@ -39,6 +50,13 @@ class ActionLabels {
         return 'Set price on $n.';
       case ProposedActionKind.setDueDate:
         return 'Updated due date on $n.';
+      case ProposedActionKind.addOrderNote:
+        return 'Added the note to $n.';
+      case ProposedActionKind.createOrders:
+      case ProposedActionKind.addMeasurement:
+      case ProposedActionKind.addCustomer:
+      case ProposedActionKind.sendMessage:
+        return 'Done.';
     }
   }
 

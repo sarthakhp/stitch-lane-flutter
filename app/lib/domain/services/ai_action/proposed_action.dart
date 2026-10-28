@@ -3,7 +3,21 @@
 /// writes — it only produces one of these via a `propose_*` tool call.
 
 /// The kind of change being proposed.
-enum ProposedActionKind { setStatus, recordPayment, setPrice, setDueDate }
+///
+/// The first five act on existing orders (the user ticks which ones). The rest
+/// are "standalone": they carry everything they need in [ProposedAction.params]
+/// and have no order candidates.
+enum ProposedActionKind {
+  setStatus,
+  recordPayment,
+  setPrice,
+  setDueDate,
+  addOrderNote,
+  createOrders,
+  addMeasurement,
+  addCustomer,
+  sendMessage,
+}
 
 /// Lifecycle of a proposed action in the UI.
 enum ActionStatus { proposed, done, cancelled, failed }
@@ -57,6 +71,14 @@ class ActionCandidate {
 /// - recordPayment:{'amount': int?}  (absent ⇒ pay full remaining)
 /// - setPrice:     {'value': int}
 /// - setDueDate:   {'dueDate': 'YYYY-MM-DD'}
+/// - addOrderNote: {'note': String}
+/// - createOrders: {'customerId'?: String, 'customerName': String,
+///                  'newCustomer'?: {'name','phone'?},
+///                  'orders': [{'title','value'?,'dueDate'?,'description'?}],
+///                  'measurement'?: String}
+/// - addMeasurement: {'customerId','customerName','text'}
+/// - addCustomer:  {'name','phone'?,'notes'?}
+/// - sendMessage:  {'customerId','customerName','phone','message'}
 class ProposedAction {
   final String id;
   final ProposedActionKind kind;
@@ -91,6 +113,16 @@ class ProposedAction {
 
   /// True when two proposals express the same change (kind + params),
   /// regardless of which orders — used to merge them into a single card.
+  /// True for kinds that need no existing order (see [ProposedActionKind]).
+  bool get isStandalone => switch (kind) {
+        ProposedActionKind.createOrders ||
+        ProposedActionKind.addMeasurement ||
+        ProposedActionKind.addCustomer ||
+        ProposedActionKind.sendMessage =>
+          true,
+        _ => false,
+      };
+
   bool sameChange(ProposedAction other) {
     if (kind != other.kind) return false;
     if (params.length != other.params.length) return false;
@@ -101,6 +133,7 @@ class ProposedAction {
   }
 
   ProposedAction copyWith({
+    Map<String, dynamic>? params,
     List<String>? candidateOrderIds,
     List<ActionCandidate>? candidates,
     ActionStatus? status,
@@ -110,7 +143,7 @@ class ProposedAction {
     return ProposedAction(
       id: id,
       kind: kind,
-      params: params,
+      params: params ?? this.params,
       candidateOrderIds: candidateOrderIds ?? this.candidateOrderIds,
       candidates: candidates ?? this.candidates,
       status: status ?? this.status,

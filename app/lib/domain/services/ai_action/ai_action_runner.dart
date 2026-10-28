@@ -3,6 +3,7 @@ import '../../../backend/models/order_status.dart';
 import '../../../backend/repositories/order_repository.dart';
 import '../../state/order_state.dart';
 import '../order_action_service.dart';
+import '../order_service.dart';
 import 'action_labels.dart';
 import 'proposed_action.dart';
 
@@ -124,6 +125,24 @@ class AiActionRunner {
           await OrderActionService.setDueDate(orderState, orderRepo, order, date);
           return ActionResult(
               true, 'Due date set to ${ActionLabels.prettyDate(iso)}.');
+
+        case ProposedActionKind.addOrderNote:
+          final note = (action.params['note'] as String?)?.trim() ?? '';
+          if (note.isEmpty) {
+            return const ActionResult(false, 'There was no note to add.');
+          }
+          final existing = order.description?.trim() ?? '';
+          final merged = existing.isEmpty ? '- $note' : '$existing\n- $note';
+          await OrderService.updateOrder(
+              orderState, orderRepo, order.copyWith(description: merged));
+          return const ActionResult(true, 'Note added.');
+
+        case ProposedActionKind.createOrders:
+        case ProposedActionKind.addMeasurement:
+        case ProposedActionKind.addCustomer:
+        case ProposedActionKind.sendMessage:
+          // Standalone kinds run through StandaloneActionRunner instead.
+          return const ActionResult(false, 'That change needs no order.');
       }
     } catch (_) {
       return const ActionResult(
