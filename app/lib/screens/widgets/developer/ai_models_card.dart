@@ -26,6 +26,7 @@ class AiModelsCard extends StatelessWidget {
   ];
 
   static const _sttModels = [
+    'sarvam:saaras:v4',
     'sarvam:saaras:v3',
     'gemini:gemini-3.5-flash-lite',
     'gemini:gemini-2.5-flash-lite',
@@ -35,6 +36,9 @@ class AiModelsCard extends StatelessWidget {
   ];
 
   static const _ttsSpeakers = [
+    // Bulbul v4-flash (Gujarati personas; the model is chosen from the ID).
+    'pooja_gu_conversational', 'pooja_gu_customer', 'bhavik_gu_conversation',
+    // Bulbul v3.
     'shubh', 'aditya', 'ritu', 'priya', 'neha', 'rahul', 'pooja',
     'rohan', 'simran', 'kavya', 'amit', 'dev', 'ishita', 'shreya',
     'ratan', 'varun', 'manan', 'sumit', 'roopa', 'kabir', 'aayan',
@@ -93,6 +97,29 @@ class AiModelsCard extends StatelessWidget {
                     context,
                     settingsState.settings.copyWith(sttModel: value),
                   ),
+                ),
+                const SizedBox(height: AppConfig.spacing12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Chat voice replies (TTS)'),
+                  subtitle: const Text('Play/pause button under replies and auto-play'),
+                  value: settingsState.settings.ttsEnabled,
+                  onChanged: (value) => _updateSetting(
+                    context,
+                    settingsState.settings.copyWith(ttsEnabled: value),
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-play replies'),
+                  subtitle: const Text('Off saves money: each spoken reply is billed'),
+                  value: settingsState.settings.ttsAutoPlay,
+                  onChanged: settingsState.settings.ttsEnabled
+                      ? (value) => _updateSetting(
+                            context,
+                            settingsState.settings.copyWith(ttsAutoPlay: value),
+                          )
+                      : null,
                 ),
                 const SizedBox(height: AppConfig.spacing12),
                 _buildDropdown(

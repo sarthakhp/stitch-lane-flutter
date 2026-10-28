@@ -104,6 +104,9 @@ class Pricing {
     // Sarvam publishes one STT rate for all current STT models; per-model
     // entries below intentionally use the same rate so adapters can pass
     // their own model id without falling back.
+    _key(UsageProvider.sarvam, 'saaras:v4', UsageKind.stt): const PricingEntry(
+      audioInputPerSecond: (30.0 / 3600.0) * _inrToUsd,
+    ),
     _key(UsageProvider.sarvam, 'saaras:v3', UsageKind.stt): const PricingEntry(
       audioInputPerSecond: (30.0 / 3600.0) * _inrToUsd,
     ),
@@ -112,6 +115,10 @@ class Pricing {
     ),
     _key(UsageProvider.sarvam, 'bulbul:v3', UsageKind.tts): const PricingEntry(
       perCharacter: (30.0 / 10000.0) * _inrToUsd,
+    ),
+    // Bulbul v4-flash: ₹20 per 10,000 chars.
+    _key(UsageProvider.sarvam, 'bulbul:v4-flash', UsageKind.tts): const PricingEntry(
+      perCharacter: (20.0 / 10000.0) * _inrToUsd,
     ),
   };
 

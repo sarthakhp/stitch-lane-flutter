@@ -8,8 +8,10 @@ import 'widgets/developer/audio_backups_card.dart';
 import 'widgets/developer/drive_sync_status_section.dart';
 import 'widgets/developer/image_integrity_section.dart';
 import 'widgets/developer/local_snapshots_card.dart';
+import 'widgets/developer/on_device_tts_test_card.dart';
 import 'widgets/developer/recordings_nav_card.dart';
 import 'widgets/developer/streaming_stt_test_card.dart';
+import 'widgets/developer/streaming_tts_test_card.dart';
 
 /// Developer tools, composed from focused per-section cards under
 /// `widgets/developer/`. Keep this file a thin composition shell — add new
@@ -41,6 +43,10 @@ class DeveloperScreen extends StatelessWidget {
                 AiModelsCard(),
                 SizedBox(height: AppConfig.spacing24),
                 StreamingSttTestCard(),
+                SizedBox(height: AppConfig.spacing24),
+                StreamingTtsTestCard(),
+                SizedBox(height: AppConfig.spacing24),
+                OnDeviceTtsTestCard(),
                 SizedBox(height: AppConfig.spacing24),
                 RecordingsNavCard(),
                 SizedBox(height: AppConfig.spacing24),

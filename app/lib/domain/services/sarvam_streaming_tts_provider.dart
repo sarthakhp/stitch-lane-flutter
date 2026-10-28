@@ -89,7 +89,7 @@ class SarvamStreamingTtsProvider implements StreamingTtsProvider {
       'data': config.toWsJson(),
     });
 
-    AppLogger.info('Sarvam TTS: sending config');
+    AppLogger.info('Sarvam TTS: sending config $message');
     _channel!.sink.add(message);
   }
 
@@ -106,6 +106,12 @@ class SarvamStreamingTtsProvider implements StreamingTtsProvider {
 
     AppLogger.info('Sarvam TTS: sending text (${textChunk.length} chars)');
     _channel!.sink.add(message);
+  }
+
+  /// Keeps an idle (warm) connection from being closed by the server.
+  void sendPing() {
+    if (!_isConnected || _channel == null) return;
+    _channel!.sink.add(jsonEncode({'type': 'ping'}));
   }
 
   @override
@@ -202,6 +208,7 @@ class SarvamStreamingTtsProvider implements StreamingTtsProvider {
     final start = _sessionStart;
     final modelName = _modelName;
     if (start == null || modelName == null) return;
+    if (_totalChars == 0) return; // warm connection never used — nothing to bill
 
     final durationMs = DateTime.now().difference(start).inMilliseconds;
 

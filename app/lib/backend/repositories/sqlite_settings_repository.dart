@@ -58,6 +58,12 @@ class SqliteSettingsRepository implements SettingsRepository {
         'last_backup_error': s.lastBackupError,
         'stt_model': s.sttModelRaw,
         'tts_speaker': s.ttsSpeakerRaw,
+        'tts_enabled': s.ttsEnabled ? 1 : 0,
+        'tts_auto_play': s.ttsAutoPlay ? 1 : 0,
+        'enabled_languages': s.enabledLanguagesRaw == null
+            ? null
+            : jsonEncode(s.enabledLanguagesRaw),
+        'primary_language': s.primaryLanguageRaw,
         'common_garment_headings': s.commonGarmentHeadings == null
             ? null
             : jsonEncode(s.commonGarmentHeadings),
@@ -81,8 +87,14 @@ class SqliteSettingsRepository implements SettingsRepository {
         lastBackupError: map['last_backup_error'] as String?,
         sttModelRaw: map['stt_model'] as String?,
         ttsSpeakerRaw: map['tts_speaker'] as String?,
+        ttsEnabledRaw: (map['tts_enabled'] as int? ?? 1) == 1,
+        ttsAutoPlayRaw: (map['tts_auto_play'] as int? ?? 0) == 1,
+        enabledLanguagesRaw: _decodeStringList(map['enabled_languages']),
+        primaryLanguageRaw: map['primary_language'] as String?,
         commonGarmentHeadings: _decodeHeadings(map['common_garment_headings']),
       );
+
+  static List<String>? _decodeStringList(Object? raw) => _decodeHeadings(raw);
 
   static List<String>? _decodeHeadings(Object? raw) {
     if (raw == null) return null;

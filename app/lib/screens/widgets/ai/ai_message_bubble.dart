@@ -111,7 +111,7 @@ class AiMessageBubble extends StatelessWidget {
               Flexible(child: bubble),
             ],
           ),
-          if (ttsService != null && TtsService.ttsEnabled)
+          if (ttsService != null && context.select<SettingsState, bool>((s) => s.settings.ttsEnabled))
             _TtsPlayButton(
               text: message.text,
               ttsService: ttsService!,
@@ -214,59 +214,48 @@ class _TtsPlayButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(
-        left: 16.0 + AppConfig.spacing4,
-        top: 2,
-      ),
+      padding: const EdgeInsets.only(left: 16.0 + AppConfig.spacing4, top: 2),
       child: StreamBuilder<TtsPlaybackState>(
         stream: ttsService.stateChanges,
         builder: (context, snapshot) {
-          final isThisPlaying = ttsService.isActive && ttsService.currentText == text;
-          final isBuffering = isThisPlaying && snapshot.data == TtsPlaybackState.buffering;
-          final isConnecting = isThisPlaying && snapshot.data == TtsPlaybackState.connecting;
+          final isThis = ttsService.isActive && ttsService.currentText == text;
+          final state = snapshot.data;
+          final isLoading = isThis &&
+              (state == TtsPlaybackState.connecting || state == TtsPlaybackState.buffering);
+          final isPlaying = isThis && !isLoading && !ttsService.isPaused;
+          final isPaused = isThis && ttsService.isPaused;
+
+          void onTap() {
+            if (isLoading) {
+              ttsService.stop();
+            } else if (isPlaying) {
+              ttsService.pause();
+            } else if (isPaused) {
+              ttsService.resume();
+            } else {
+              final speaker = context.read<SettingsState>().settings.ttsSpeaker;
+              ttsService.speak(text, speaker: speaker);
+            }
+          }
 
           return SizedBox(
-            height: 28,
-            child: InkWell(
-              onTap: () {
-                if (isThisPlaying) {
-                  ttsService.stop();
-                } else {
-                  final speaker = context.read<SettingsState>().settings.ttsSpeaker;
-                  ttsService.speak(text, speaker: speaker);
-                }
-              },
-              borderRadius: BorderRadius.circular(14),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (isConnecting || isBuffering)
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.5,
-                          color: colorScheme.primary,
-                        ),
-                      )
-                    else
-                      Icon(
-                        isThisPlaying ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
-                        size: 16,
-                        color: isThisPlaying ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                      ),
-                    const SizedBox(width: 4),
-                    Text(
-                      isThisPlaying ? 'Stop' : 'Play',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: isThisPlaying ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                      ),
+            height: 32,
+            width: 32,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              iconSize: 20,
+              tooltip: isPlaying ? 'Pause' : (isLoading ? 'Stop' : 'Play'),
+              onPressed: onTap,
+              icon: isLoading
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 1.5, color: colorScheme.primary),
+                    )
+                  : Icon(
+                      isPlaying ? Icons.pause_circle_outline : Icons.play_circle_outline,
+                      color: isThis ? colorScheme.primary : colorScheme.onSurfaceVariant,
                     ),
-                  ],
-                ),
-              ),
             ),
           );
         },

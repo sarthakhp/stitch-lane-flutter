@@ -88,7 +88,7 @@ ORDER FIELDS
   colour, style, customization, special instructions, AND any cost breakdown
   she gives (per-item / material cost, stitching charge, sub-totals) — keep
   the components, not just the total. Also keep any stray remark, aside, or
-  question she made (even in Gujarati) as a "- **Note:** …" bullet rather than
+  question she made (in any language) as a "- **Note:** …" bullet rather than
   dropping it. Capture ALL of it. Format as a markdown bullet list — one "- "
   bullet per distinct detail, with the leading label in **bold**. E.g. for
   "material cost 200 each, 5 materials, stitching 600, total 1600, and check
@@ -107,7 +107,7 @@ MEASUREMENT FORMAT (only when a measurement record is needed)
     - **Sleeve:** 10 x 13.5
   Keep EVERY measurement she said.
 - Write the words EXACTLY as spoken. Do NOT translate or transliterate — if a
-  term was said in Gujarati, keep it in Gujarati script.
+  term was said in a non-English language, keep it in that language's own script.
 - Only normalise spoken math: "X into Y" -> "X x Y", "and half" -> ".5",
   "quarter" -> ".25".
 

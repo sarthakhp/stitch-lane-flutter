@@ -1,3 +1,5 @@
+import '../../domain/languages/languages.dart';
+
 class AppSettings {
   final int dueDateWarningThreshold;
 
@@ -25,6 +27,20 @@ class AppSettings {
 
   final String? ttsSpeakerRaw;
 
+  /// Feature flag: chat reply play/pause button + auto-play of replies.
+  final bool? ttsEnabledRaw;
+
+  /// Speak every AI reply automatically. Off by default: each spoken reply
+  /// costs wallet balance, so the user opts in; the play button always works.
+  final bool? ttsAutoPlayRaw;
+
+  /// Language codes (e.g. `gu-IN`) the user turned on, besides English.
+  /// Null = never set; falls back to today's default (Gujarati).
+  final List<String>? enabledLanguagesRaw;
+
+  /// Language used for voice input; must be one of [enabledLanguages].
+  final String? primaryLanguageRaw;
+
   /// Garment headings the user dictates frequently (e.g. Blouse, Pant). Used
   /// as a hint to the AI when sectioning a transcript and as the chip row
   /// above the measurement form. Not a constraint — the user/AI can use any
@@ -41,7 +57,11 @@ class AppSettings {
   String get aiChatModel => aiChatModelRaw ?? 'gemini-3.5-flash-lite';
   String get aiFormattingModel => aiFormattingModelRaw ?? 'gemini-2.5-flash-lite';
   String get sttModel => sttModelRaw ?? 'gemini:gemini-3.5-flash-lite';
-  String get ttsSpeaker => ttsSpeakerRaw ?? 'shubh';
+  bool get ttsEnabled => ttsEnabledRaw ?? true;
+  bool get ttsAutoPlay => ttsAutoPlayRaw ?? false;
+  List<String> get enabledLanguages => enabledLanguagesRaw ?? LanguageRegistry.defaultEnabledCodes;
+  String? get primaryLanguage => primaryLanguageRaw;
+  String get ttsSpeaker => ttsSpeakerRaw ?? 'pooja_gu_conversational';
 
   AppSettings({
     this.dueDateWarningThreshold = 3,
@@ -57,6 +77,10 @@ class AppSettings {
     this.lastBackupError,
     this.sttModelRaw,
     this.ttsSpeakerRaw,
+    this.ttsEnabledRaw,
+    this.ttsAutoPlayRaw,
+    this.enabledLanguagesRaw,
+    this.primaryLanguageRaw,
     this.commonGarmentHeadings,
   });
 
@@ -74,6 +98,10 @@ class AppSettings {
     String? lastBackupError,
     String? sttModel,
     String? ttsSpeaker,
+    bool? ttsEnabled,
+    bool? ttsAutoPlay,
+    List<String>? enabledLanguages,
+    String? primaryLanguage,
     List<String>? commonGarmentHeadings,
   }) {
     return AppSettings(
@@ -90,6 +118,10 @@ class AppSettings {
       lastBackupError: lastBackupError ?? this.lastBackupError,
       sttModelRaw: sttModel ?? sttModelRaw,
       ttsSpeakerRaw: ttsSpeaker ?? ttsSpeakerRaw,
+      ttsEnabledRaw: ttsEnabled ?? this.ttsEnabled,
+      ttsAutoPlayRaw: ttsAutoPlay ?? this.ttsAutoPlay,
+      enabledLanguagesRaw: enabledLanguages ?? enabledLanguagesRaw,
+      primaryLanguageRaw: primaryLanguage ?? primaryLanguageRaw,
       commonGarmentHeadings: commonGarmentHeadings ?? this.commonGarmentHeadings,
     );
   }
@@ -109,6 +141,10 @@ class AppSettings {
       'lastBackupError': lastBackupError,
       'sttModel': sttModelRaw,
       'ttsSpeaker': ttsSpeakerRaw,
+      'ttsEnabled': ttsEnabled,
+      'ttsAutoPlay': ttsAutoPlay,
+      'enabledLanguages': enabledLanguagesRaw,
+      'primaryLanguage': primaryLanguageRaw,
       'commonGarmentHeadings': commonGarmentHeadings,
     };
   }
@@ -135,6 +171,10 @@ class AppSettings {
       lastBackupError: json['lastBackupError'] as String?,
       sttModelRaw: json['sttModel'] as String?,
       ttsSpeakerRaw: json['ttsSpeaker'] as String?,
+      ttsEnabledRaw: json['ttsEnabled'] as bool?,
+      ttsAutoPlayRaw: json['ttsAutoPlay'] as bool?,
+      enabledLanguagesRaw: (json['enabledLanguages'] as List?)?.map((e) => e.toString()).toList(),
+      primaryLanguageRaw: json['primaryLanguage'] as String?,
       commonGarmentHeadings: (json['commonGarmentHeadings'] as List?)
           ?.map((e) => e.toString())
           .toList(),
@@ -143,7 +183,7 @@ class AppSettings {
 
   @override
   String toString() {
-    return 'AppSettings(dueDateWarningThreshold: $dueDateWarningThreshold, pendingOrdersReminderEnabled: $pendingOrdersReminderEnabled, pendingOrdersReminderTime: $pendingOrdersReminderTime, autoBackupEnabled: $autoBackupEnabled, autoBackupTime: $autoBackupTime, lastBackupTime: $lastBackupTime, debugLogsEnabled: $debugLogsEnabled, aiChatModel: $aiChatModel, aiFormattingModel: $aiFormattingModel, sttModel: $sttModel, ttsSpeaker: $ttsSpeaker)';
+    return 'AppSettings(dueDateWarningThreshold: $dueDateWarningThreshold, pendingOrdersReminderEnabled: $pendingOrdersReminderEnabled, pendingOrdersReminderTime: $pendingOrdersReminderTime, autoBackupEnabled: $autoBackupEnabled, autoBackupTime: $autoBackupTime, lastBackupTime: $lastBackupTime, debugLogsEnabled: $debugLogsEnabled, aiChatModel: $aiChatModel, aiFormattingModel: $aiFormattingModel, sttModel: $sttModel, ttsSpeaker: $ttsSpeaker, ttsEnabled: $ttsEnabled, ttsAutoPlay: $ttsAutoPlay, enabledLanguages: $enabledLanguages, primaryLanguage: $primaryLanguage)';
   }
 
   @override
@@ -163,6 +203,10 @@ class AppSettings {
            other.lastBackupError == lastBackupError &&
            other.sttModelRaw == sttModelRaw &&
            other.ttsSpeakerRaw == ttsSpeakerRaw &&
+           other.ttsEnabled == ttsEnabled &&
+           other.ttsAutoPlay == ttsAutoPlay &&
+           _listEquals(other.enabledLanguagesRaw, enabledLanguagesRaw) &&
+           other.primaryLanguageRaw == primaryLanguageRaw &&
            _listEquals(other.commonGarmentHeadings, commonGarmentHeadings);
   }
 
@@ -191,6 +235,10 @@ class AppSettings {
     lastBackupError,
     sttModelRaw,
     ttsSpeakerRaw,
+    ttsEnabled,
+    ttsAutoPlay,
+    enabledLanguagesRaw == null ? null : Object.hashAll(enabledLanguagesRaw!),
+    primaryLanguageRaw,
     commonGarmentHeadings == null ? null : Object.hashAll(commonGarmentHeadings!),
   );
 }

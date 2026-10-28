@@ -62,7 +62,8 @@ export function costMinorForGemini(model: string, usage: GeminiUsage | undefined
 }
 
 const SARVAM_STT_INR_PER_SEC = 30.0 / 3600.0; // ₹30/hour
-const SARVAM_TTS_INR_PER_CHAR = 30.0 / 10000.0; // ₹30/10k chars
+const SARVAM_TTS_INR_PER_CHAR = 30.0 / 10000.0; // ₹30/10k chars (bulbul:v3)
+const SARVAM_TTS_V4_FLASH_INR_PER_CHAR = 20.0 / 10000.0; // ₹20/10k chars
 
 export function isKnownChatModel(model: unknown): model is string {
   return typeof model === 'string' && Object.prototype.hasOwnProperty.call(CHAT_RATES, model);
@@ -88,7 +89,8 @@ export function costMinorForSarvamStt(audioInputMs: number): number {
   return Math.ceil(inr * 100);
 }
 
-export function costMinorForSarvamTts(inputChars: number): number {
-  const inr = inputChars * SARVAM_TTS_INR_PER_CHAR;
+export function costMinorForSarvamTts(inputChars: number, model?: string): number {
+  const rate = model === 'bulbul:v4-flash' ? SARVAM_TTS_V4_FLASH_INR_PER_CHAR : SARVAM_TTS_INR_PER_CHAR;
+  const inr = inputChars * rate;
   return Math.ceil(inr * 100);
 }

@@ -40,7 +40,7 @@ export async function handleStream(
   const upstreamUrl = new URL(UPSTREAM[kind]);
   inUrl.searchParams.forEach((v, k) => upstreamUrl.searchParams.set(k, v));
   const sampleRate = Number(inUrl.searchParams.get('sample_rate') ?? '16000') || 16000;
-  const model = inUrl.searchParams.get('model') ?? (kind === 'stt' ? 'saarika' : 'bulbul');
+  const model = inUrl.searchParams.get('model') ?? (kind === 'stt' ? 'saaras:v4' : 'bulbul:v3');
 
   // fetch() needs the https scheme to open an outbound WebSocket.
   upstreamUrl.protocol = 'https:';
@@ -66,7 +66,7 @@ export async function handleStream(
     const costMinor =
       kind === 'stt'
         ? costMinorForSarvamStt((meteredUnits / (sampleRate * STT_BYTES_PER_SAMPLE)) * 1000)
-        : costMinorForSarvamTts(meteredUnits);
+        : costMinorForSarvamTts(meteredUnits, model);
     if (costMinor <= 0) return;
     ctx.waitUntil(
       deductFromWallet({

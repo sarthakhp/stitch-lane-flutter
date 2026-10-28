@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import '../../utils/app_logger.dart';
+import 'audio/audio_front_end.dart';
 import 'sarvam_streaming_stt_provider.dart';
 import 'streaming_recording_service.dart';
 import 'streaming_stt_provider.dart';
@@ -10,12 +11,25 @@ class StreamingTranscriptionService {
   // recognizer on connect so the first real syllable doesn't get clipped.
   static const int _warmupSilenceBytes = 9600;
 
+  /// How long the socket may take to open. Past this the connection is treated
+  /// as failed (error event) instead of leaving the user speaking into a void.
+  static const Duration _connectTimeout = Duration(seconds: 15);
+
+  /// Most audio queued while connecting: 30s of 16 kHz 16-bit mono. The local
+  /// backup recording keeps everything regardless; this only bounds memory.
+  static const int _maxPendingBytes = 16000 * 2 * 30;
+
+  /// Cleanup applied to the audio on its way to speech recognition (not to the
+  /// local backup, which stays raw). Tests may replace it.
+  static AudioFrontEndConfig frontEndConfig = const AudioFrontEndConfig();
+
   /// Optional hook for every real-mic chunk before it goes to the STT
   /// provider. Used by the controller to write a fail-safe local recording.
   /// Synthetic chunks (warm-up silence) are NOT passed through this hook.
   void Function(Uint8List chunk)? onAudioChunk;
 
   StreamingRecordingService? _recorder;
+  AudioFrontEnd? _frontEnd;
   StreamingSttProvider? _provider;
   StreamSubscription<Uint8List>? _audioSubscription;
   StreamSubscription<StreamingTranscript>? _transcriptSubscription;
@@ -24,6 +38,10 @@ class StreamingTranscriptionService {
   final _eventController = StreamController<StreamingSttEventData>.broadcast();
 
   final StringBuffer _accumulatedTranscript = StringBuffer();
+  final List<Uint8List> _pendingAudio = [];
+  int _pendingBytes = 0;
+  Future<void>? _connectFuture;
+  bool _socketReady = false;
   bool _isActive = false;
 
   bool get isActive => _isActive;
@@ -36,6 +54,11 @@ class StreamingTranscriptionService {
 
   Stream<StreamingSttEventData> get events => _eventController.stream;
 
+  /// Starts recording right away and opens the STT socket in parallel, so the
+  /// user can speak immediately instead of waiting out the connect (worker
+  /// auth + Sarvam handshake, ~1s). Audio captured before the socket is ready
+  /// is queued and flushed in order once it is. A failed connect is reported
+  /// as an error event, which the voice controllers already handle.
   Future<void> start() async {
     if (_isActive) {
       throw StateError('Streaming session already active');
@@ -43,30 +66,17 @@ class StreamingTranscriptionService {
 
     AppLogger.info('StreamingTranscription: starting session');
 
+    final provider = SarvamStreamingSttProvider();
     _recorder = StreamingRecordingService();
-    _provider = SarvamStreamingSttProvider();
+    final frontEnd = AudioFrontEnd(config: frontEndConfig);
+    _frontEnd = frontEnd;
+    _provider = provider;
+    _socketReady = false;
+    _pendingAudio.clear();
+    _pendingBytes = 0;
 
     try {
-      await _provider!.connect();
-
-      // Warm up the server-side recognizer before real mic audio arrives.
-      _provider!.sendAudio(Uint8List(_warmupSilenceBytes));
-
-      _transcriptSubscription = _provider!.transcripts.listen((transcript) {
-        if (transcript.text.isNotEmpty) {
-          if (transcript.isFinal) {
-            if (_accumulatedTranscript.isNotEmpty) {
-              _accumulatedTranscript.write(' ');
-            }
-            _accumulatedTranscript.write(transcript.text);
-          }
-          _transcriptController.add(transcript);
-        }
-      });
-
-      _provider!.events.listen((event) {
-        _eventController.add(event);
-      });
+      _connectFuture = _connectInBackground(provider);
 
       final audioStream = await _recorder!.startStream();
       _audioSubscription = audioStream.listen((chunk) {
@@ -77,15 +87,80 @@ class StreamingTranscriptionService {
         } catch (e) {
           AppLogger.error('StreamingTranscription: onAudioChunk hook threw', e);
         }
-        _provider?.sendAudio(chunk);
+        // Recognition hears the cleaned audio; the backup above kept the raw.
+        final sound = frontEnd.process(chunk);
+        if (sound.isEmpty) return;
+        if (_socketReady) {
+          provider.sendAudio(sound);
+        } else {
+          _pendingBytes += sound.length;
+          if (_pendingBytes <= _maxPendingBytes) {
+            _pendingAudio.add(sound);
+          } else if (_pendingBytes - sound.length <= _maxPendingBytes) {
+            // Crossed the cap on this chunk: stop queuing and tell the user
+            // once. (Speech so far is still in the local backup recording.)
+            AppLogger.warning('StreamingTranscription: connect too slow, queue full');
+            if (!_eventController.isClosed) {
+              _eventController.add(const StreamingSttEventData(
+                StreamingSttEvent.error,
+                message: 'Connection is too slow. Check your internet and try again.',
+              ));
+            }
+          }
+        }
       });
 
       _isActive = true;
-      AppLogger.info('StreamingTranscription: session active');
+      AppLogger.info('StreamingTranscription: session active (socket connecting)');
     } catch (e) {
       AppLogger.error('StreamingTranscription: failed to start', e);
       await _cleanup();
       rethrow;
+    }
+  }
+
+  Future<void> _connectInBackground(StreamingSttProvider provider) async {
+    try {
+      await provider.connect().timeout(_connectTimeout);
+      // Cancelled/restarted while connecting: this socket is no longer ours.
+      if (!identical(_provider, provider)) {
+        await provider.close();
+        return;
+      }
+
+      // Warm up the server-side recognizer before real mic audio arrives.
+      provider.sendAudio(Uint8List(_warmupSilenceBytes));
+
+      _transcriptSubscription = provider.transcripts.listen((transcript) {
+        if (transcript.text.isNotEmpty) {
+          if (transcript.isFinal) {
+            if (_accumulatedTranscript.isNotEmpty) {
+              _accumulatedTranscript.write(' ');
+            }
+            _accumulatedTranscript.write(transcript.text);
+          }
+          _transcriptController.add(transcript);
+        }
+      });
+      provider.events.listen((event) => _eventController.add(event));
+
+      // Flush what was spoken while connecting, then go live.
+      for (final chunk in _pendingAudio) {
+        provider.sendAudio(chunk);
+      }
+      _pendingAudio.clear();
+      _pendingBytes = 0;
+      _socketReady = true;
+      AppLogger.info('StreamingTranscription: socket ready');
+    } catch (e) {
+      if (!identical(_provider, provider)) return; // cancelled meanwhile
+      AppLogger.error('StreamingTranscription: connect failed', e);
+      if (!_eventController.isClosed) {
+        _eventController.add(StreamingSttEventData(
+          StreamingSttEvent.error,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        ));
+      }
     }
   }
 
@@ -111,6 +186,15 @@ class StreamingTranscriptionService {
     await _audioSubscription?.cancel();
     _audioSubscription = null;
 
+    // If the user finished before the socket opened, wait for it so the
+    // queued audio is flushed and transcribed.
+    await _connectFuture;
+
+    // The last few frames are still inside the front end's look-ahead.
+    final tail = _frontEnd?.flush();
+    if (tail != null && tail.isNotEmpty) _provider?.sendAudio(tail);
+    _logFrontEnd();
+
     // Fire-and-forget flush — tells server to finalize any remaining buffer
     _provider?.sendFlush();
 
@@ -128,6 +212,16 @@ class StreamingTranscriptionService {
     return result.isEmpty ? null : result;
   }
 
+  void _logFrontEnd() {
+    final fe = _frontEnd;
+    if (fe == null || fe.framesIn == 0) return;
+    AppLogger.info('StreamingTranscription: audio cleanup gated '
+        '${fe.framesGated}/${fe.framesIn} frames '
+        '(near ${fe.nearLevelDb.toStringAsFixed(0)} dB, '
+        'floor ${fe.noiseFloorDb.toStringAsFixed(0)} dB, '
+        'gain ${fe.agcGainDb.toStringAsFixed(1)} dB)');
+  }
+
   Future<void> cancel() async {
     AppLogger.info('StreamingTranscription: cancelling');
     await _cleanup();
@@ -141,6 +235,9 @@ class StreamingTranscriptionService {
 
   Future<void> _cleanup() async {
     _isActive = false;
+    _socketReady = false;
+    _pendingAudio.clear();
+    _pendingBytes = 0;
 
     await _audioSubscription?.cancel();
     _audioSubscription = null;
@@ -150,6 +247,7 @@ class StreamingTranscriptionService {
 
     await _recorder?.dispose();
     _recorder = null;
+    _frontEnd = null;
 
     try {
       await _provider?.close();

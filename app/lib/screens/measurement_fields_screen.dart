@@ -1,3 +1,4 @@
+import '../domain/languages/languages.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -255,10 +256,10 @@ class _FieldEditDialogState extends State<_FieldEditDialog> {
             const SizedBox(height: AppConfig.spacing16),
             const Text('Aliases', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: AppConfig.spacing4),
-            const Text(
+            Text(
               'Other spellings the AI should match to this field '
-              '(e.g. "મોરી", "Cuff").',
-              style: TextStyle(fontSize: 12),
+              '(e.g. ${_aliasExamples()}).',
+              style: const TextStyle(fontSize: 12),
             ),
             const SizedBox(height: AppConfig.spacing8),
             if (_aliases.isNotEmpty)
@@ -307,4 +308,14 @@ class _FieldEditDialogState extends State<_FieldEditDialog> {
       ],
     );
   }
+}
+
+/// Alias hint examples: a word from the user's primary language (if any) plus
+/// an English one, so the hint never shows a language that isn't enabled.
+String _aliasExamples() {
+  final native = LanguageRegistry.primary?.keepNativeExamples;
+  return [
+    if (native != null && native.isNotEmpty) '"${native.first}"',
+    '"Cuff"',
+  ].join(', ');
 }

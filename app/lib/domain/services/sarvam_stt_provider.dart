@@ -1,3 +1,4 @@
+import '../languages/languages.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -13,11 +14,12 @@ class SarvamSttProvider implements SttProvider {
   final String languageCode;
   final String mode;
 
+  /// [languageCode] defaults to the user's primary language (Settings).
   SarvamSttProvider({
-    this.model = 'saaras:v3',
-    this.languageCode = 'gu-IN',
+    this.model = 'saaras:v4',
+    String? languageCode,
     this.mode = 'codemix',
-  });
+  }) : languageCode = languageCode ?? LanguageRegistry.sttCode;
 
   @override
   Future<String?> transcribe(String audioFilePath) async {

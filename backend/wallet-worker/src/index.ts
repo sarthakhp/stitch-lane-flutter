@@ -141,7 +141,7 @@ async function handleSttBatch(req: Request, env: Env, uid: string, ctx: Executio
   if (!Number.isFinite(body.audioDurationMs) || body.audioDurationMs <= 0) {
     return json({ error: 'BAD_REQUEST', detail: 'audioDurationMs required' }, 400);
   }
-  const model = body.model ?? 'saaras:v3';
+  const model = body.model ?? 'saaras:v4';
 
   const preflightBalance = await readBalance(env, uid);
   if (preflightBalance <= 0) return walletEmptyResponse(preflightBalance);
@@ -151,7 +151,7 @@ async function handleSttBatch(req: Request, env: Env, uid: string, ctx: Executio
   const form = new FormData();
   form.append('file', new Blob([audioBytes], { type: body.mimeType }), 'audio');
   form.append('model', model);
-  form.append('language_code', body.languageCode ?? 'gu-IN');
+  form.append('language_code', body.languageCode ?? 'unknown');
   form.append('mode', body.mode ?? 'codemix');
   form.append('with_timestamps', 'false');
 

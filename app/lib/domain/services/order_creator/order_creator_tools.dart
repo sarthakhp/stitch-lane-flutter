@@ -99,7 +99,7 @@ class OrderCreatorTools {
                 'a "- " bullet per measurement with the label in **bold** '
                 '(e.g. "- **Bust:** 39"). Keep every measurement; write words '
                 'exactly as spoken (do not translate or transliterate — keep '
-                'Gujarati script as-is). Only normalise spoken math: '
+                'native script as-is). Only normalise spoken math: '
                 '"X into Y" -> "X x Y", "and half" -> ".5", "quarter" -> ".25".',
           },
         },

@@ -5,22 +5,18 @@ import '../../utils/app_logger.dart';
 import '../../utils/markdown_helper.dart';
 import 'sarvam_streaming_tts_provider.dart';
 import 'streaming_tts_provider.dart';
+import 'tts_voice_resolver.dart';
+import 'tts_warm_connection.dart';
 
-enum TtsPlaybackState { idle, connecting, buffering, playing, stopped, error }
+enum TtsPlaybackState { idle, connecting, buffering, playing, paused, stopped, error }
 
 class TtsService {
-  /// Master switch for text-to-speech. Sarvam TTS is the only provider wired in
-  /// (no Gemini TTS adapter yet) and we're not incurring its cost yet, so this
-  /// is off: [speak] is a no-op and the UI hides Play buttons. Flip to true to
-  /// re-enable everywhere. (Non-const so it doesn't statically dead-code the
-  /// real implementation below.)
-  // ignore: prefer_const_declarations
-  static final bool ttsEnabled = false;
-
   static const _sampleRate = 22050;
   static const _channels = 1;
 
   SarvamStreamingTtsProvider? _provider;
+  final _warm = TtsWarmConnection();
+  String? _lastSpeaker;
   StreamSubscription<TtsAudioChunk>? _audioSubscription;
   StreamSubscription<StreamingTtsEventData>? _eventSubscription;
 
@@ -33,18 +29,46 @@ class TtsService {
 
   String? _currentText;
   bool _isActive = false;
+  bool _isPaused = false;
 
   final _stateController = StreamController<TtsPlaybackState>.broadcast();
 
   String? get currentText => _currentText;
   bool get isActive => _isActive;
+  bool get isPaused => _isPaused;
+
+  /// Holds the already-buffered audio (the native buffer drains in ~150ms);
+  /// [resume] continues from the queue.
+  void pause() {
+    if (!_isActive || !_playbackStarted || _isPaused) return;
+    _isPaused = true;
+    _emitState(TtsPlaybackState.paused);
+  }
+
+  void resume() {
+    if (!_isActive || !_isPaused) return;
+    _isPaused = false;
+    _emitState(TtsPlaybackState.playing);
+    FlutterPcmSound.start();
+    _onFeed(0);
+  }
   Stream<TtsPlaybackState> get stateChanges => _stateController.stream;
 
-  Future<void> speak(String text, {String speaker = 'shubh'}) async {
-    if (!ttsEnabled) {
-      AppLogger.info('TtsService.speak: skipped (TTS disabled)');
-      return;
+  /// Opens a hot connection (and audio player) so the next [speak] starts
+  /// without connect latency. [textHint] (e.g. the user's message) picks the
+  /// likely reply language. Safe to call repeatedly; never throws.
+  Future<void> prewarm(String speaker, {String textHint = ''}) async {
+    _lastSpeaker = speaker;
+    await _warm.warm(TtsVoicePlan.resolve(textHint, speaker));
+    if (!_isActive) {
+      try {
+        await _initPlayer();
+      } catch (_) {}
     }
+  }
+
+  /// Callers gate on the `ttsEnabled` setting; this always speaks.
+  Future<void> speak(String text, {String speaker = TtsConfig.defaultSpeaker}) async {
     if (text.isEmpty) return;
 
     await stop();
@@ -54,6 +78,7 @@ class TtsService {
 
     _currentText = text;
     _isActive = true;
+    _isPaused = false;
     _ttsCompleted = false;
     _playbackStarted = false;
     _emitState(TtsPlaybackState.connecting);
@@ -61,13 +86,22 @@ class TtsService {
     try {
       await _initPlayer();
 
-      _provider = SarvamStreamingTtsProvider();
+      _lastSpeaker = speaker;
+      final plan = TtsVoicePlan.resolve(stripped, speaker);
+      final warm = await _warm.take(plan);
+      if (warm != null) {
+        _provider = warm;
+      } else {
+        _provider = SarvamStreamingTtsProvider();
+      }
       _audioSubscription = _provider!.audioChunks.listen(_onAudioChunk);
       _eventSubscription = _provider!.events.listen(_onEvent);
 
-      final config = TtsConfig(speaker: speaker);
-      await _provider!.connect(config: config);
-      _provider!.sendConfig(config);
+      if (warm == null) {
+        final config = plan.toConfig();
+        await _provider!.connect(config: config);
+        _provider!.sendConfig(config);
+      }
 
       _emitState(TtsPlaybackState.buffering);
 
@@ -96,6 +130,7 @@ class TtsService {
   Future<void> stop() async {
     if (!_isActive && !_playbackStarted) return;
     _isActive = false;
+    _isPaused = false;
     _currentText = null;
     _emitState(TtsPlaybackState.stopped);
     await _cleanup();
@@ -147,7 +182,7 @@ class TtsService {
   }
 
   void _onFeed(int remainingFrames) {
-    if (!_isActive) return;
+    if (!_isActive || _isPaused) return;
     if (_sampleQueue.isEmpty) {
       // If TTS is done and queue is drained, schedule end-of-playback check.
       if (_ttsCompleted) _scheduleDrainCheck(remainingFrames);
@@ -169,7 +204,11 @@ class TtsService {
         _isActive = false;
         _currentText = null;
         _emitState(TtsPlaybackState.idle);
-        _cleanup();
+        _cleanup().then((_) {
+          // Make the next play instant too.
+          final s = _lastSpeaker;
+          if (s != null) prewarm(s);
+        });
       }
     });
   }
@@ -208,6 +247,7 @@ class TtsService {
 
   Future<void> dispose() async {
     await stop();
+    await _warm.close();
     await _stateController.close();
   }
 }

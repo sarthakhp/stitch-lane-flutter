@@ -31,7 +31,7 @@ class SttService {
 
     switch (providerPrefix) {
       case 'sarvam':
-        return SarvamSttProvider(model: modelName.isNotEmpty ? modelName : 'saaras:v3');
+        return SarvamSttProvider(model: modelName.isNotEmpty ? modelName : 'saaras:v4');
       case 'gemini':
         return GeminiSttProvider(
           systemInstruction: systemInstruction ?? GeminiPrompts.systemInstruction,

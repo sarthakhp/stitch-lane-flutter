@@ -14,7 +14,7 @@ class SqliteDatabase {
   /// isolates don't contend on one shared SQLite file. Never call in app code.
   @visibleForTesting
   static set databaseNameForTesting(String name) => _dbName = name;
-  static const int _dbVersion = 13;
+  static const int _dbVersion = 16;
 
   static Future<Database> get database async {
     _database ??= await _initDatabase();
@@ -101,6 +101,10 @@ class SqliteDatabase {
         last_backup_error TEXT,
         stt_model TEXT,
         tts_speaker TEXT,
+        tts_enabled INTEGER NOT NULL DEFAULT 1,
+        tts_auto_play INTEGER NOT NULL DEFAULT 0,
+        enabled_languages TEXT,
+        primary_language TEXT,
         common_garment_headings TEXT
       )
     ''');
@@ -277,6 +281,19 @@ class SqliteDatabase {
       // Multi-device sync infrastructure. Purely additive — entity tables and
       // all existing queries are untouched.
       await _createSyncTables(db);
+    }
+    if (oldVersion < 14) {
+      // Feature flag for chat TTS (play/pause button + auto-play).
+      await db.execute('ALTER TABLE settings ADD COLUMN tts_enabled INTEGER NOT NULL DEFAULT 1');
+    }
+    if (oldVersion < 15) {
+      // User-selectable languages (see LanguageRegistry). NULL = default.
+      await db.execute('ALTER TABLE settings ADD COLUMN enabled_languages TEXT');
+      await db.execute('ALTER TABLE settings ADD COLUMN primary_language TEXT');
+    }
+    if (oldVersion < 16) {
+      // Auto-play of AI replies is opt-in (each spoken reply costs wallet balance).
+      await db.execute('ALTER TABLE settings ADD COLUMN tts_auto_play INTEGER NOT NULL DEFAULT 0');
     }
   }
 

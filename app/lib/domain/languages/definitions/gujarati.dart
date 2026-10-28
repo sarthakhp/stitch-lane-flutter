@@ -1,0 +1,30 @@
+import '../app_language.dart';
+
+const gujarati = AppLanguage(
+  code: 'gu-IN',
+  tag: 'gu',
+  englishName: 'Gujarati',
+  nativeName: 'ગુજરાતી',
+  sttCode: 'gu-IN',
+  sampleText: 'નમસ્તે, આ એક ટેસ્ટ સંદેશ છે.',
+  scriptRanges: [(0x0A80, 0x0AFF)],
+  ttsDefaultVoice: 'pooja_gu_conversational',
+  nativeToEnglish: {
+    'લેન્થ': 'Length',
+    'બ્લાઉઝ': 'Blouse',
+    'સ્લીવ': 'Sleeve',
+    'બસ્ટ': 'Bust',
+    'વેસ્ટ': 'Waist',
+    'શોલ્ડર': 'Shoulder',
+    'આર્મહોલ': 'Armhole',
+    'હૂક': 'Hook',
+    'ટિપ': 'Tip',
+    'શ્રગ': 'Shrug',
+    'સાઈઝ': 'Size',
+    'ફ્રન્ટ': 'Front',
+    'બેક': 'Back',
+    'નેક': 'Neck',
+    'ડાર્ટ': 'Dart',
+  },
+  keepNativeExamples: ['મોરી', 'ડગલો', 'ચણિયો', 'કુર્તી', 'સાડી'],
+);

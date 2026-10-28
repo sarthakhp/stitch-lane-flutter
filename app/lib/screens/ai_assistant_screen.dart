@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../backend/backend.dart';
 import '../config/app_config.dart';
 import '../constants/app_constants.dart';
+import '../domain/languages/languages.dart';
 import '../domain/services/ai_action/ai_action_runner.dart';
 import '../domain/services/ai_action/action_labels.dart';
 import '../domain/services/ai_action/action_undo.dart';
@@ -83,6 +84,20 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     super.initState();
     _loadSavedChat();
     _loadSuggestions();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prewarmTts());
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAssistantScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Tab just became visible: the warm socket may have idled out.
+    if (widget.active && !oldWidget.active) _prewarmTts();
+  }
+
+  void _prewarmTts() {
+    if (!mounted) return;
+    final settings = context.read<SettingsState>().settings;
+    if (settings.ttsEnabled) _ttsService.prewarm(settings.ttsSpeaker);
   }
 
   Future<void> _loadSuggestions() async {
@@ -126,6 +141,10 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
 
     if (_ttsService.isActive) _ttsService.stop();
 
+    // The LLM round trip hides the TTS connect time.
+    final ttsSettings = context.read<SettingsState>().settings;
+    if (ttsSettings.ttsEnabled) _ttsService.prewarm(ttsSettings.ttsSpeaker, textHint: trimmed);
+
     _inputController.clear();
     setState(() {
       _messages.add(AiChatMessage(text: trimmed, isUser: true, wasVoiceInput: wasVoiceInput));
@@ -146,6 +165,8 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
           ? 'the assistant chat'
           : 'the assistant chat, opened from ${focus.name}\'s page',
       focusCustomer: focus,
+      languageNames:
+          LanguagePrompts.hasNative ? LanguagePrompts.names : null,
     );
 
     if (mounted) {
@@ -182,7 +203,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
         );
       }
 
-      if (wasVoiceInput && response.text.isNotEmpty) {
+      if (settings.ttsEnabled && settings.ttsAutoPlay && response.text.isNotEmpty) {
         _ttsService.speak(response.text, speaker: settings.ttsSpeaker);
       }
     }
@@ -202,7 +223,8 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     final orderState = context.read<OrderState>();
     final orderRepo = context.read<OrderRepository>();
     final wasVoice = _messages[messageIndex].wasVoiceInput;
-    final ttsSpeaker = context.read<SettingsState>().settings.ttsSpeaker;
+    final ttsSettings = context.read<SettingsState>().settings;
+    final ttsSpeaker = ttsSettings.ttsSpeaker;
 
     final before = await ActionUndo.snapshotOrders(orderRepo.getOrderById, orderIds);
     final result = await AiActionRunner.run(
@@ -227,7 +249,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
         resultMessage: result.message,
         executedOrderIds: result.executedOrderIds);
 
-    if (mounted && wasVoice && result.ok) {
+    if (mounted && ttsSettings.ttsEnabled && ttsSettings.ttsAutoPlay && wasVoice && result.ok) {
       _ttsService.speak(result.message, speaker: ttsSpeaker);
     }
   }

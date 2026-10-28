@@ -1,3 +1,4 @@
+import '../languages/languages.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -12,7 +13,7 @@ import 'ai_gateway/wallet_worker_client.dart';
 import 'streaming_stt_provider.dart';
 
 class SarvamStreamingSttProvider implements StreamingSttProvider {
-  static const String _model = 'saaras:v3';
+  static const String _model = 'saaras:v4';
   static const Duration _flushTimeout = Duration(seconds: 5);
 
   final String languageCode;
@@ -33,11 +34,12 @@ class SarvamStreamingSttProvider implements StreamingSttProvider {
   int _totalAudioBytes = 0;
   bool _recorded = false;
 
+  /// [languageCode] defaults to the user's primary language (Settings).
   SarvamStreamingSttProvider({
-    this.languageCode = 'gu-IN',
+    String? languageCode,
     this.mode = 'codemix',
     this.sampleRate = 16000,
-  });
+  }) : languageCode = languageCode ?? LanguageRegistry.sttCode;
 
   @override
   bool get isConnected => _isConnected;
