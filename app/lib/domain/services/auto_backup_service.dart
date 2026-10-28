@@ -58,12 +58,8 @@ class AutoBackupService {
 
       await _initializeForBackground();
 
-      final customerRepository = RepositoryFactory.createCustomerRepository();
       final orderRepository = RepositoryFactory.createOrderRepository();
-      final measurementRepository = RepositoryFactory.createMeasurementRepository();
       final settingsRepository = RepositoryFactory.createSettingsRepository();
-      final measurementFieldRepository =
-          RepositoryFactory.createMeasurementFieldRepository();
 
       // Safety check: verify backup is still enabled (WorkManager tasks persist
       // even after toggle is turned off)
@@ -117,13 +113,7 @@ class AutoBackupService {
 
       // Serialize first (local DB read, no network) so we can short-circuit on
       // an empty dataset BEFORE showing any notification or hitting Drive.
-      final backupJson = await BackupService.createBackup(
-        customerRepository: customerRepository,
-        orderRepository: orderRepository,
-        measurementRepository: measurementRepository,
-        settingsRepository: settingsRepository,
-        measurementFieldRepository: measurementFieldRepository,
-      );
+      final backupJson = await BackupService.createBackup();
 
       // Safeguard: never overwrite the cloud backup with an empty dataset
       // (e.g. fresh sign-in before data has synced). This is a clean skip, not
@@ -188,6 +178,23 @@ class AutoBackupService {
         await _scheduleNextIfEnabled(RepositoryFactory.createSettingsRepository());
       } catch (statusError) {
         AppLogger.error('Failed to reschedule after empty-backup skip', statusError);
+      }
+    } on SuspiciousShrinkException catch (e) {
+      // Never overwrite a much bigger backup unattended. Record it so the
+      // backup card shows it; the user confirms via a manual backup.
+      AppLogger.warning('Auto-backup paused: $e');
+      await NotificationService.cancelBackupInProgressNotification();
+      try {
+        final settingsRepository = RepositoryFactory.createSettingsRepository();
+        await BackupTimeService.recordFailed(
+          settingsRepository: settingsRepository,
+          error: 'Backup paused: your data has far fewer customers and orders '
+              'than your last backup (${e.newItems} vs ${e.previousItems}). '
+              'Open Backup and back up manually to confirm.',
+        );
+        await _scheduleNextIfEnabled(settingsRepository);
+      } catch (statusError) {
+        AppLogger.error('Failed to record shrink pause', statusError);
       }
     } on DriveAuthException catch (e) {
       // Token died mid-backup (rare — the up-front check normally catches this).
@@ -257,7 +264,11 @@ class AutoBackupService {
         // An empty backup or a Drive re-auth failure is a permanent refusal,
         // not a transient error — don't burn retries/backoff on it; let the
         // caller handle it immediately.
-        if (e is EmptyBackupException || e is DriveAuthException) rethrow;
+        if (e is EmptyBackupException ||
+            e is DriveAuthException ||
+            e is SuspiciousShrinkException) {
+          rethrow;
+        }
         if (attempt == maxAttempts) {
           AppLogger.error(
             '$label: all $maxAttempts attempts failed',

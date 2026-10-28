@@ -14,6 +14,7 @@ String _backupJson({int? customerCount, int? orderCount}) {
 }
 
 void main() {
+  shrinkGuardTests();
   group('BackupGuard.isEmpty', () {
     test('true only when both counts are zero', () {
       expect(BackupGuard.isEmpty(0, 0), isTrue);
@@ -58,6 +59,31 @@ void main() {
       expect(BackupGuard.isEmptyBackupJson('not json at all'), isFalse);
       expect(BackupGuard.isEmptyBackupJson(''), isFalse);
       expect(BackupGuard.isEmptyBackupJson('[1,2,3]'), isFalse);
+    });
+  });
+}
+
+void shrinkGuardTests() {
+  group('shrink guard', () {
+    test('a big backup replaced by under half its size is suspicious', () {
+      expect(BackupShrinkGuard.isSuspiciousShrink(previousItems: 100, newItems: 10), isTrue);
+      expect(BackupShrinkGuard.isSuspiciousShrink(previousItems: 100, newItems: 49), isTrue);
+    });
+
+    test('half or more, growth, or small shops are never suspicious', () {
+      expect(BackupShrinkGuard.isSuspiciousShrink(previousItems: 100, newItems: 50), isFalse);
+      expect(BackupShrinkGuard.isSuspiciousShrink(previousItems: 100, newItems: 150), isFalse);
+      expect(BackupShrinkGuard.isSuspiciousShrink(previousItems: 19, newItems: 1), isFalse);
+      expect(BackupShrinkGuard.isSuspiciousShrink(previousItems: 20, newItems: 9), isTrue);
+    });
+
+    test('item count comes from metadata; unreadable payloads give null (fail open)', () {
+      expect(
+        BackupGuard.itemCountFromJson('{"metadata":{"customerCount":3,"orderCount":4}}'),
+        7,
+      );
+      expect(BackupGuard.itemCountFromJson('{"metadata":{}}'), isNull);
+      expect(BackupGuard.itemCountFromJson('not json'), isNull);
     });
   });
 }

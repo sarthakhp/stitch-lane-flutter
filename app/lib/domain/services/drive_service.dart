@@ -9,6 +9,10 @@ class DriveService {
   static const String appFolderName = AppConstants.appName;
   static const String backupFileName = 'stitch_genie_backup.json';
   static const String _legacyBackupFileName = 'stitch_lane_backup.json';
+
+  /// The backup as it was before the most recent upload. If a bad upload ever
+  /// replaces the main file, this is the way back.
+  static const String previousBackupFileName = 'stitch_genie_backup_prev.json';
   static const String imagesFolderName = 'images';
   static const String audiosFolderName = 'audios';
 
@@ -24,8 +28,12 @@ class DriveService {
     return 'appDataFolder';
   }
 
-  static Future<String?> _findBackupFile(drive.DriveApi driveApi, String folderId) async {
-    for (final fileName in [backupFileName, _legacyBackupFileName]) {
+  static Future<String?> _findBackupFile(
+    drive.DriveApi driveApi,
+    String folderId, {
+    List<String>? names,
+  }) async {
+    for (final fileName in names ?? [backupFileName, _legacyBackupFileName]) {
       final fileList = await driveApi.files.list(
         q: "name='$fileName' and '$folderId' in parents and trashed=false",
         spaces: 'appDataFolder',
@@ -43,7 +51,62 @@ class DriveService {
     return null;
   }
 
-  static Future<void> uploadBackup(String jsonData) async {
+  /// Throws if Drive stored a different number of bytes than we sent, so a
+  /// truncated upload is reported as a failed backup instead of a silent one.
+  static void _verifyUploadedSize(drive.File file, int expectedBytes) {
+    final stored = int.tryParse(file.size ?? '');
+    if (stored != null && stored != expectedBytes) {
+      throw Exception(
+        'Backup verification failed: uploaded $expectedBytes bytes, Drive stored $stored',
+      );
+    }
+  }
+
+  /// Best effort: copy the current backup aside before it is overwritten. A
+  /// failure here must never block the backup itself.
+  static Future<void> _keepPreviousCopy(
+    drive.DriveApi driveApi,
+    String folderId,
+    String currentFileId,
+  ) async {
+    try {
+      final old = await driveApi.files.list(
+        q: "name='$previousBackupFileName' and '$folderId' in parents and trashed=false",
+        spaces: 'appDataFolder',
+        $fields: 'files(id)',
+      );
+      for (final f in old.files ?? const <drive.File>[]) {
+        if (f.id != null) await driveApi.files.delete(f.id!);
+      }
+      await driveApi.files.copy(
+        drive.File()
+          ..name = previousBackupFileName
+          ..parents = [folderId],
+        currentFileId,
+      );
+    } catch (e) {
+      AppLogger.warning('Could not keep previous backup copy: $e');
+    }
+  }
+
+  static const String _itemCountProp = 'itemCount';
+
+  /// Item count stored on the existing Drive file at its last upload, or null
+  /// if unknown (older upload / read failure). Unknown never blocks a backup.
+  static Future<int?> _storedItemCount(drive.DriveApi driveApi, String fileId) async {
+    try {
+      final file = await driveApi.files.get(fileId, $fields: 'appProperties')
+          as drive.File;
+      return int.tryParse(file.appProperties?[_itemCountProp] ?? '');
+    } catch (e) {
+      AppLogger.warning('Could not read stored backup size: $e');
+      return null;
+    }
+  }
+
+  /// [allowShrink] is passed only after the user explicitly confirmed that
+  /// replacing a much bigger backup with a much smaller one is intended.
+  static Future<void> uploadBackup(String jsonData, {bool allowShrink = false}) async {
     // Last line of defense: never overwrite the cloud backup with an empty
     // dataset (0 customers AND 0 orders), e.g. a backup firing right after a
     // fresh sign-in before any data exists. The runners check this up front for
@@ -68,6 +131,24 @@ class DriveService {
     AppLogger.info('Checking for existing backup file...');
     final existingFileId = await _findBackupFile(driveApi, folderId);
 
+    final newItems = BackupGuard.itemCountFromJson(jsonData);
+    if (existingFileId != null && newItems != null && !allowShrink) {
+      final previousItems = await _storedItemCount(driveApi, existingFileId);
+      if (previousItems != null &&
+          BackupShrinkGuard.isSuspiciousShrink(
+            previousItems: previousItems,
+            newItems: newItems,
+          )) {
+        AppLogger.warning(
+          'Refusing shrinking backup: $previousItems -> $newItems items.',
+        );
+        throw SuspiciousShrinkException(previousItems, newItems);
+      }
+    }
+    final itemProps = newItems == null
+        ? null
+        : {_itemCountProp: newItems.toString()};
+
     final bytes = utf8.encode(jsonData);
     final media = drive.Media(
       Stream.value(bytes),
@@ -75,23 +156,29 @@ class DriveService {
     );
 
     if (existingFileId != null) {
+      await _keepPreviousCopy(driveApi, folderId, existingFileId);
       AppLogger.info('Updating existing backup file...');
-      await driveApi.files.update(
-        drive.File(),
+      final updated = await driveApi.files.update(
+        drive.File()..appProperties = itemProps,
         existingFileId,
         uploadMedia: media,
+        $fields: 'id,size',
       );
+      _verifyUploadedSize(updated, bytes.length);
       AppLogger.info('Backup file updated successfully');
     } else {
       AppLogger.info('Creating new backup file...');
       final file = drive.File()
         ..name = backupFileName
-        ..parents = [folderId];
+        ..parents = [folderId]
+        ..appProperties = itemProps;
 
-      await driveApi.files.create(
+      final created = await driveApi.files.create(
         file,
         uploadMedia: media,
+        $fields: 'id,size',
       );
+      _verifyUploadedSize(created, bytes.length);
       AppLogger.info('Backup file created successfully');
     }
   }
@@ -103,7 +190,11 @@ class DriveService {
   /// one file updated in place on every backup, so `modifiedTime` is when
   /// the user last actually backed up. The `lastBackupTime` inside the JSON
   /// is not: it is snapshotted before that backup's own success is recorded.
-  static Future<({String json, DateTime? modifiedTime})?> downloadBackupWithTime() async {
+  /// [previous] fetches the copy kept before the latest upload (see
+  /// [previousBackupFileName]) instead of the latest backup.
+  static Future<({String json, DateTime? modifiedTime})?> downloadBackupWithTime({
+    bool previous = false,
+  }) async {
     final driveApi = await getDriveApi();
     final folderId = await _getAppDataFolderId(driveApi);
 
@@ -111,7 +202,11 @@ class DriveService {
       throw Exception('Failed to access app data folder');
     }
 
-    final fileId = await _findBackupFile(driveApi, folderId);
+    final fileId = await _findBackupFile(
+      driveApi,
+      folderId,
+      names: previous ? [previousBackupFileName] : null,
+    );
 
     if (fileId == null) {
       return null;

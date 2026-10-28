@@ -1,16 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../backend/backend.dart';
+import '../../backend/database/backup_data_access.dart';
 import '../../constants/app_constants.dart';
 import 'audio_backup_recorder.dart';
+import 'backup_format.dart';
 import 'sync/media_hydration_service.dart';
 import 'sync/restore_media_state.dart';
 
+/// Builds backups from, and restores them into, the local database.
+///
+/// Both directions go through [BackupDataAccess], which uses one transaction:
+/// a backup is a consistent snapshot and a restore either fully replaces the
+/// data or leaves it exactly as it was. The file layout is versioned by
+/// [BackupFormat] so old backups keep restoring.
 class BackupService {
-  static const String _backupVersion = '1.0.0';
-  static const String _appVersion = '1.0.0';
-
   static const String _versionKey = 'version';
   static const String _timestampKey = 'timestamp';
   static const String _appVersionKey = 'appVersion';
@@ -25,112 +32,95 @@ class BackupService {
   static const String _orderCountKey = 'orderCount';
   static const String _measurementCountKey = 'measurementCount';
 
-  static Future<String> createBackup({
-    required CustomerRepository customerRepository,
-    required OrderRepository orderRepository,
-    required MeasurementRepository measurementRepository,
-    required SettingsRepository settingsRepository,
-    MeasurementFieldRepository? measurementFieldRepository,
-  }) async {
-    final customers = await customerRepository.getAllCustomers();
-    final orders = await orderRepository.getAllOrders();
-    final measurements = await measurementRepository.getAllMeasurements();
-    final settings = await settingsRepository.getSettings();
-    final measurementFields =
-        await measurementFieldRepository?.getAll() ?? const [];
+  /// Kept so readers of older backups (and older apps reading new ones) still
+  /// find the field they expect; the real layout version is
+  /// [BackupFormat.formatKey].
+  static const String _legacyVersion = '1.0.0';
+
+  static Future<String> createBackup() async {
+    final data = await BackupDataAccess.readAll();
 
     final backup = {
-      _versionKey: _backupVersion,
+      _versionKey: _legacyVersion,
+      BackupFormat.formatKey: BackupFormat.current,
       _timestampKey: DateTime.now().toIso8601String(),
-      _appVersionKey: _appVersion,
+      _appVersionKey: await _appVersion(),
       _boxesKey: {
-        _customersKey: customers.map((c) => c.toJson()).toList(),
-        _ordersKey: orders.map((o) => o.toJson()).toList(),
-        _measurementsKey: measurements.map((m) => m.toJson()).toList(),
-        _settingsKey: settings.toJson(),
+        _customersKey: data.customers.map((c) => c.toJson()).toList(),
+        _ordersKey: data.orders.map((o) => o.toJson()).toList(),
+        _measurementsKey: data.measurements.map((m) => m.toJson()).toList(),
+        _settingsKey: (data.settings ?? AppSettings()).toJson(),
         _measurementFieldsKey:
-            measurementFields.map((f) => f.toJson()).toList(),
+            data.measurementFields.map((f) => f.toJson()).toList(),
       },
       _metadataKey: {
-        _customerCountKey: customers.length,
-        _orderCountKey: orders.length,
-        _measurementCountKey: measurements.length,
+        _customerCountKey: data.customers.length,
+        _orderCountKey: data.orders.length,
+        _measurementCountKey: data.measurements.length,
       },
     };
 
     return jsonEncode(backup);
   }
 
-  /// Restores the database from [backupJson] and returns as soon as the data is
-  /// in place, so the user can start using the app immediately. Photos and audio
-  /// are NOT downloaded here — they are pulled lazily on view and swept in the
-  /// background by [MediaHydrationService] (kicked here and re-kicked on every
-  /// launch until complete). This keeps a fresh login fast and makes the media
-  /// download resumable across app kills. Nothing is ever deleted.
+  static Future<String> _appVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      return '${info.version}+${info.buildNumber}';
+    } catch (_) {
+      return 'unknown';
+    }
+  }
+
+  /// Replaces local data with [backupJson]. Everything is decoded and
+  /// validated BEFORE the database is touched, and the database change is a
+  /// single transaction, so a bad or interrupted restore changes nothing.
   static Future<void> restoreBackup(
     String backupJson, {
-    required CustomerRepository customerRepository,
-    required OrderRepository orderRepository,
-    required MeasurementRepository measurementRepository,
-    required SettingsRepository settingsRepository,
-    MeasurementFieldRepository? measurementFieldRepository,
     DateTime? backupTakenAt,
   }) async {
-    final backupData = jsonDecode(backupJson) as Map<String, dynamic>;
-    _validateBackup(backupData);
-
-    Future<void> doRestore() async {
-      await orderRepository.clearAll();
-      await measurementRepository.clearAll();
-      await customerRepository.clearAll();
-
-      final boxes = backupData[_boxesKey] as Map<String, dynamic>;
-
-      await _restoreCustomers(boxes, customerRepository);
-      await _restoreOrders(boxes, orderRepository);
-      await _restoreMeasurements(boxes, measurementRepository);
-      await _restoreSettings(boxes, settingsRepository, backupTakenAt);
-      if (measurementFieldRepository != null) {
-        await _restoreMeasurementFields(boxes, measurementFieldRepository);
-      }
+    final decoded = jsonDecode(backupJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const BackupFormatException('Invalid backup: not a backup file');
     }
+    final upgraded = BackupFormat.upgrade(decoded);
 
-    await SqliteDatabase.withForeignKeysDisabled(doRestore);
+    final data = await _decode(
+      upgraded[_boxesKey] as Map<String, dynamic>,
+      backupTakenAt: backupTakenAt,
+    );
+    await BackupDataAccess.replaceAll(data);
+    await afterRestore();
+  }
 
-    // Mark media as owed and start the background sweep without awaiting it, so
-    // the caller can proceed into the app. The flag makes the download resume
-    // on the next launch if this run is interrupted.
+  /// What happens once the data is safely restored: photos and audio download
+  /// in the background (see [MediaHydrationService]). Replaceable so tests
+  /// don't start network work.
+  @visibleForTesting
+  static Future<void> Function() afterRestore = _beginMediaHydration;
+
+  static Future<void> _beginMediaHydration() async {
     await RestoreMediaState.markPending();
     unawaited(MediaHydrationService.hydrate());
   }
 
-  static Future<void> _restoreCustomers(
-    Map<String, dynamic> boxes,
-    CustomerRepository customerRepository,
-  ) async {
-    final customersList = boxes[_customersKey] as List?;
-    if (customersList == null) return;
-
-    for (var json in customersList) {
-      final customer = Customer.fromJson(json as Map<String, dynamic>);
-      await customerRepository.addCustomer(customer);
-    }
-  }
-
-  static Future<void> _restoreOrders(
-    Map<String, dynamic> boxes,
-    OrderRepository orderRepository,
-  ) async {
-    final ordersList = boxes[_ordersKey] as List?;
-    if (ordersList == null) return;
-
+  /// Decodes the backup into models, rewriting media paths to this device.
+  static Future<BackupData> _decode(
+    Map<String, dynamic> boxes, {
+    DateTime? backupTakenAt,
+  }) async {
     final appDir = await getApplicationDocumentsDirectory();
     final localImagesDir = '${appDir.path}/${AppConstants.imagesFolderName}';
     final audioDir = (await AudioBackupRecorder.backupsDirectory()).path;
 
-    for (var json in ordersList) {
+    final customers = <Customer>[
+      for (final json in (boxes[_customersKey] as List? ?? const []))
+        Customer.fromJson(json as Map<String, dynamic>),
+    ];
+
+    final orders = <Order>[];
+    for (final json in (boxes[_ordersKey] as List? ?? const [])) {
       var order = Order.fromJson(json as Map<String, dynamic>);
-      // Fix image paths to point to current device's directory.
       if (order.imagePaths.isNotEmpty) {
         order = order.copyWith(
           imagePaths: order.imagePaths
@@ -138,7 +128,6 @@ class BackupService {
               .toList(),
         );
       }
-      // Same for audio: downloaded into audio_backups/ on this device.
       if (order.audioFilePaths.isNotEmpty) {
         order = order.copyWith(
           audioFilePaths: order.audioFilePaths
@@ -146,85 +135,51 @@ class BackupService {
               .toList(),
         );
       }
-      await orderRepository.addOrder(order);
+      orders.add(order);
     }
-  }
 
-  static Future<void> _restoreMeasurements(
-    Map<String, dynamic> boxes,
-    MeasurementRepository measurementRepository,
-  ) async {
-    final measurementsList = boxes[_measurementsKey] as List?;
-    if (measurementsList == null) return;
-
-    // Audio is downloaded into audio_backups/ after restore; point each
-    // measurement's recordings there on THIS device (like image paths).
-    final audioDir = (await AudioBackupRecorder.backupsDirectory()).path;
-
-    for (var json in measurementsList) {
+    final measurements = <Measurement>[];
+    for (final json in (boxes[_measurementsKey] as List? ?? const [])) {
       var measurement = Measurement.fromJson(json as Map<String, dynamic>);
       if (measurement.audioFilePaths.isNotEmpty) {
-        final rewritten = measurement.audioFilePaths
-            .map((p) => '$audioDir/${p.split('/').last}')
-            .toList();
-        measurement = measurement.copyWith(audioFilePaths: rewritten);
+        measurement = measurement.copyWith(
+          audioFilePaths: measurement.audioFilePaths
+              .map((p) => '$audioDir/${p.split('/').last}')
+              .toList(),
+        );
       }
-      await measurementRepository.addMeasurement(measurement);
+      measurements.add(measurement);
     }
-  }
 
-  /// Wipe + re-insert the predefined measurement fields list. Backups created
-  /// before this feature won't have the key — in that case we leave the
-  /// existing fields alone (the first-run seeder will fill them on next open
-  /// if the table is empty).
-  static Future<void> _restoreMeasurementFields(
-    Map<String, dynamic> boxes,
-    MeasurementFieldRepository repository,
-  ) async {
-    final raw = boxes[_measurementFieldsKey];
-    if (raw is! List) return;
+    final rawFields = boxes[_measurementFieldsKey];
     final fields = <MeasurementField>[
-      for (final item in raw)
-        if (item is Map)
-          MeasurementField.fromJson(Map<String, dynamic>.from(item)),
+      if (rawFields is List)
+        for (final item in rawFields)
+          if (item is Map)
+            MeasurementField.fromJson(Map<String, dynamic>.from(item)),
     ];
-    if (fields.isEmpty) return;
-    await repository.replaceAll(fields);
-  }
 
-  static Future<void> _restoreSettings(
-    Map<String, dynamic> boxes,
-    SettingsRepository settingsRepository,
-    DateTime? backupTakenAt,
-  ) async {
+    AppSettings? settings;
     final settingsJson = boxes[_settingsKey] as Map<String, dynamic>?;
-    if (settingsJson == null) return;
+    if (settingsJson != null) {
+      // Auto backup is switched off after a restore on purpose: the restored
+      // settings came from another device/time and must not immediately start
+      // overwriting the cloud copy. The user is told to turn it back on.
+      settings = AppSettings.fromJson(settingsJson).copyWith(
+        autoBackupEnabled: false,
+        lastBackupTime: backupTakenAt,
+        lastBackupStatus: backupTakenAt != null ? 'success' : null,
+        lastBackupError: backupTakenAt != null ? '' : null,
+      );
+    }
 
-    final settings = AppSettings.fromJson(settingsJson);
-    // The snapshot's lastBackupTime is from the backup *before* this one, so
-    // prefer when this backup was actually taken (Drive modifiedTime).
-    final safeSettings = settings.copyWith(
-      autoBackupEnabled: false,
-      lastBackupTime: backupTakenAt ?? settings.lastBackupTime,
-      lastBackupStatus: backupTakenAt != null ? 'success' : null,
-      lastBackupError: backupTakenAt != null ? '' : null,
+    return BackupData(
+      customers: customers,
+      orders: orders,
+      measurements: measurements,
+      settings: settings,
+      measurementFields: fields,
     );
-    await settingsRepository.saveSettings(safeSettings);
-  }
-
-  static void _validateBackup(Map<String, dynamic> backupData) {
-    if (!backupData.containsKey(_versionKey)) {
-      throw Exception('Invalid backup: missing version');
-    }
-
-    if (!backupData.containsKey(_boxesKey)) {
-      throw Exception('Invalid backup: missing boxes');
-    }
-
-    final version = backupData[_versionKey] as String;
-    if (version != _backupVersion) {
-      throw Exception('Incompatible backup version: $version (expected $_backupVersion)');
-    }
   }
 
   static Map<String, dynamic> getBackupMetadata(String backupJson) {

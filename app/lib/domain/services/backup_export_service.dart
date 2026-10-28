@@ -100,13 +100,7 @@ class BackupExportService {
 
     // 1. Create backup JSON from local DB
     onProgress?.call('Reading local data...');
-    final backupJson = await BackupService.createBackup(
-      customerRepository: customerRepository,
-      orderRepository: orderRepository,
-      measurementRepository: measurementRepository,
-      settingsRepository: settingsRepository,
-      measurementFieldRepository: measurementFieldRepository,
-    );
+    final backupJson = await BackupService.createBackup();
     final jsonBytes = utf8.encode(backupJson);
     archive.addFile(ArchiveFile(AppConstants.backupFileName, jsonBytes.length, jsonBytes));
     AppLogger.info('BackupExport: Added local backup JSON');

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../backend/backend.dart';
+import '../../../backend/repositories/sync_outbox.dart';
 import '../../../config/app_config.dart';
 import '../../../domain/domain.dart';
 import '../../../presentation/widgets/confirmation_dialog.dart';
@@ -62,6 +63,21 @@ class AccountCard extends StatelessWidget {
     );
   }
 
+  /// What the user can still recover after the wipe: how old the last backup is.
+  static String _backupStatusLine(DateTime? lastBackup) {
+    if (lastBackup == null) {
+      return 'No backup has been made yet. Anything you sign out with will be lost. '
+          'Back up first.';
+    }
+    final age = DateTime.now().difference(lastBackup);
+    final ago = age.inMinutes < 60
+        ? '${age.inMinutes} min ago'
+        : age.inHours < 48
+            ? '${age.inHours} hours ago'
+            : '${age.inDays} days ago';
+    return 'Last backup: $ago. Anything changed since then will be lost.';
+  }
+
   Future<void> _handleSignOut(BuildContext context) async {
     // Signing out clears all local data, so confirm twice to be sure it isn't
     // an accidental tap.
@@ -73,11 +89,20 @@ class AccountCard extends StatelessWidget {
     );
     if (!confirmed || !context.mounted) return;
 
+    final lastBackup = context.read<SettingsState>().settings.lastBackupTime;
+    // Changes still waiting to sync are lost with the local data too.
+    var unsynced = 0;
+    try {
+      unsynced = await SyncOutbox.count();
+    } catch (_) {}
+    if (!context.mounted) return;
     final confirmedAgain = await ConfirmationDialog.show(
       context: context,
       title: 'Are you absolutely sure?',
       content:
-          'This is your last chance. All local data on this device will be cleared. Make sure you have a backup before signing out.',
+          'This is your last chance. All local data on this device will be cleared.\n\n'
+          '${_backupStatusLine(lastBackup)}'
+          '${unsynced > 0 ? '\n\n$unsynced change${unsynced == 1 ? '' : 's'} have not synced yet.' : ''}',
       confirmText: 'Sign Out',
     );
 

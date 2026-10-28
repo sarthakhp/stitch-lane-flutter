@@ -52,24 +52,15 @@ Future<bool> runManualBackup(BuildContext context) async {
   if (!confirmed || !context.mounted) return false;
 
   final backupState = context.read<BackupState>();
-  final customerRepository = context.read<CustomerRepository>();
   final orderRepository = context.read<OrderRepository>();
-  final measurementRepository = context.read<MeasurementRepository>();
   final settingsRepository = context.read<SettingsRepository>();
-  final measurementFieldRepository = context.read<MeasurementFieldRepository>();
   final settingsState = context.read<SettingsState>();
 
   try {
     backupState.setLoading(true);
     backupState.setProgress(0.2);
 
-    final backupJson = await BackupService.createBackup(
-      customerRepository: customerRepository,
-      orderRepository: orderRepository,
-      measurementRepository: measurementRepository,
-      settingsRepository: settingsRepository,
-      measurementFieldRepository: measurementFieldRepository,
-    );
+    final backupJson = await BackupService.createBackup();
 
     // Safeguard: never overwrite the cloud backup with an empty dataset (e.g.
     // a fresh sign-in before data has synced). Nudge the user instead of
@@ -90,7 +81,26 @@ Future<bool> runManualBackup(BuildContext context) async {
     }
 
     backupState.setProgress(0.4);
-    await DriveService.uploadBackup(backupJson);
+    try {
+      await DriveService.uploadBackup(backupJson);
+    } on SuspiciousShrinkException catch (e) {
+      final proceed = context.mounted &&
+          await ConfirmationDialog.show(
+            context: context,
+            title: 'Replace a much bigger backup?',
+            content: 'Your data now has ${e.newItems} customers and orders, but '
+                'your existing backup has ${e.previousItems}. Backing up will '
+                'replace it (the last copy is kept as the previous backup). '
+                'Only continue if you removed that data on purpose.',
+            confirmText: 'Back up anyway',
+            destructive: true,
+          );
+      if (!proceed) {
+        backupState.setLoading(false);
+        return false;
+      }
+      await DriveService.uploadBackup(backupJson, allowShrink: true);
+    }
 
     // Image + audio sync are non-fatal: failures here downgrade the result to
     // "partial" rather than aborting the whole backup.

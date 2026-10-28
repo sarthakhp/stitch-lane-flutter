@@ -94,7 +94,6 @@ class _BackupRestoreCheckScreenState extends State<BackupRestoreCheckScreen> {
     final orderRepository = context.read<OrderRepository>();
     final measurementRepository = context.read<MeasurementRepository>();
     final settingsRepository = context.read<SettingsRepository>();
-    final measurementFieldRepository = context.read<MeasurementFieldRepository>();
 
     // ── SAFETY: confirm + snapshot before any restore ──
     //
@@ -205,9 +204,22 @@ class _BackupRestoreCheckScreenState extends State<BackupRestoreCheckScreen> {
     // regardless of when the last automatic snapshot happened.
     final snapshot = await DbSnapshotService.snapshotNow();
     if (snapshot == null) {
-      AppLogger.warning(
-        'BackupRestoreCheckScreen: pre-restore snapshot failed — restore continues',
-      );
+      AppLogger.warning('BackupRestoreCheckScreen: pre-restore snapshot failed');
+      // This path already caused a real data-loss event. With local data at
+      // stake, never overwrite it unless the user knowingly accepts having no
+      // way back.
+      if (hasLocalData) {
+        if (!mounted) return;
+        final goOn = await ConfirmationDialog.show(
+          context: context,
+          title: "Couldn't make a safety copy",
+          content: 'Your current data could not be saved before restoring, so '
+              'if you continue there will be no way to get it back. Continue anyway?',
+          confirmText: 'Restore anyway',
+          destructive: true,
+        );
+        if (!goOn || !mounted) return;
+      }
     } else {
       AppLogger.info(
         'BackupRestoreCheckScreen: pre-restore snapshot saved at ${snapshot.dir.path}',
@@ -239,11 +251,6 @@ class _BackupRestoreCheckScreenState extends State<BackupRestoreCheckScreen> {
 
       await BackupService.restoreBackup(
         backupJson,
-        customerRepository: customerRepository,
-        orderRepository: orderRepository,
-        measurementRepository: measurementRepository,
-        settingsRepository: settingsRepository,
-        measurementFieldRepository: measurementFieldRepository,
         backupTakenAt: download?.modifiedTime,
       );
 

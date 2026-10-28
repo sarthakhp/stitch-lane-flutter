@@ -68,6 +68,8 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
                         onSignIn: () => _handleDriveSignIn(context),
                         onBackup: () => _handleBackup(context),
                         onRestore: () => _handleRestore(context),
+                        onRestorePrevious: () =>
+                            _handleRestore(context, previous: true),
                         onExport: () => _handleExport(context),
                         onImport: () => _handleImport(context),
                       ),
@@ -137,19 +139,24 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     await runManualBackup(context);
   }
 
-  Future<void> _handleRestore(BuildContext context) async {
+  /// [previous] restores the copy kept before the latest backup: the way back
+  /// if the latest upload turns out to be bad.
+  Future<void> _handleRestore(BuildContext context, {bool previous = false}) async {
     final backupState = context.read<BackupState>();
     try {
       backupState.setLoading(true);
       backupState.setProgress(0.2);
-      final download = await DriveService.downloadBackupWithTime();
+      final download = await DriveService.downloadBackupWithTime(previous: previous);
       final backupJson = download?.json;
       if (backupJson == null) {
-        backupState.setError('No backup found on Google Drive');
+        final missing = previous
+            ? 'No previous backup found yet'
+            : 'No backup found on Google Drive';
+        backupState.setError(missing);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('No backup found on Google Drive'),
+              content: Text(missing),
               backgroundColor: Theme.of(context).colorScheme.error,
             ),
           );
@@ -166,7 +173,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
 
       final confirmed = await ConfirmationDialog.show(
         context: context,
-        title: 'Restore from Backup',
+        title: previous ? 'Restore previous backup' : 'Restore from Backup',
         content:
             'This will replace all current data with the backup from ${_formatDate(DateTime.parse(metadata['timestamp']))}.\n\nBackup contains:\n• ${metadata['customerCount']} customers\n• ${metadata['orderCount']} orders\n• ${metadata['measurementCount']} measurements\n• $imageCount images\n\nThis action cannot be undone.',
         confirmText: 'Restore',
@@ -185,16 +192,29 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
       final orderRepository = context.read<OrderRepository>();
       final measurementRepository = context.read<MeasurementRepository>();
       final settingsRepository = context.read<SettingsRepository>();
-      final measurementFieldRepository = context.read<MeasurementFieldRepository>();
+
+      // Safety copy first: a restore replaces everything and can't be undone
+      // otherwise. If it can't be made, the user must knowingly accept that.
+      final snapshot = await DbSnapshotService.snapshotNow();
+      if (snapshot == null) {
+        if (!context.mounted) return;
+        final goOn = await ConfirmationDialog.show(
+          context: context,
+          title: "Couldn't make a safety copy",
+          content: 'Your current data could not be saved before restoring, so '
+              'if you continue there will be no way to get it back. Continue anyway?',
+          confirmText: 'Restore anyway',
+          destructive: true,
+        );
+        if (!goOn || !context.mounted) {
+          backupState.reset();
+          return;
+        }
+      }
 
       backupState.setDetailedProgress(0.6, 'Restoring data...');
       await BackupService.restoreBackup(
         backupJson,
-        customerRepository: customerRepository,
-        orderRepository: orderRepository,
-        measurementRepository: measurementRepository,
-        settingsRepository: settingsRepository,
-        measurementFieldRepository: measurementFieldRepository,
         backupTakenAt: download?.modifiedTime,
       );
       // Photos and audio download in the background (see MediaHydrationService).
@@ -753,6 +773,7 @@ class _BackupActionsSection extends StatelessWidget {
   final VoidCallback onSignIn;
   final VoidCallback onBackup;
   final VoidCallback onRestore;
+  final VoidCallback onRestorePrevious;
   final VoidCallback onExport;
   final VoidCallback onImport;
 
@@ -761,6 +782,7 @@ class _BackupActionsSection extends StatelessWidget {
     required this.onSignIn,
     required this.onBackup,
     required this.onRestore,
+    required this.onRestorePrevious,
     required this.onExport,
     required this.onImport,
   });
@@ -822,7 +844,12 @@ class _BackupActionsSection extends StatelessWidget {
                 );
               },
             ),
-            const SizedBox(height: AppConfig.spacing12),
+            const SizedBox(height: AppConfig.spacing4),
+            TextButton(
+              onPressed: backupState.isLoading ? null : onRestorePrevious,
+              child: const Text('Restore previous backup'),
+            ),
+            const SizedBox(height: AppConfig.spacing8),
             Row(
               children: [
                 Expanded(
