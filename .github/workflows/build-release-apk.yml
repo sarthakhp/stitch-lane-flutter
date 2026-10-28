@@ -56,6 +56,16 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      # Gate: a broken build must never reach testers. Infos (e.g. upstream
+      # deprecations) don't fail the build; warnings, errors and test failures do.
+      - name: flutter analyze
+        working-directory: app
+        run: flutter analyze --no-fatal-infos
+
+      - name: flutter test
+        working-directory: app
+        run: flutter test
+
       # Universal (all ABIs) — biggest but installs on anything.
       - name: Build universal release APK
         working-directory: app
