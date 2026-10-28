@@ -9,6 +9,16 @@ In progress, phased. Plan: `WALLET_BILLING_IMPLEMENTATION_PLAN.md` (full design)
 - **Don't re-derive the "why not Cloud Functions / why Cloudflare" reasoning** — it's in the plan file already: Cloud Functions requires a card on file even to stay free; Cloudflare Workers doesn't.
 
 <!-- Don't break existing functionality -->
+## AI assistant ("Genie") — how it works and how to test it
+
+The chat assistant is one agent in `app/lib/domain/services/genie/`: `GenieAgent` (the loop), `GenieSkills` (instructions + tools loaded only when the request needs them, by keyword or by the model calling `load_skill`), `GenieToolRegistry` (read tools and *staging* tools; nothing writes until the user taps Confirm), `GenieData` (SQLite reads, incl. fuzzy customer matching in `name_matcher.dart`), `GeniePrompt` (stable system prompt + live shop data placed in the user's message). Staged changes become `ProposedAction`s; order-less kinds (create orders, add measurement, add customer, WhatsApp draft) are "standalone" and run through `StandaloneActionRunner`. Order Creator screen is unchanged and separate.
+
+- **Everything environmental is injected** (model, database, clock), so tests run the real agent with a scripted model on a real ffi SQLite: `flutter test test/genie` (no network, seconds).
+- **Live evals against the real model** (code-graded tool calls/staged actions, ~22 cases): `cd app && set -a && . ./.env && set +a && EVAL_RUNS=3 flutter test test/genie/live --tags live`. Options: `EVAL_MODEL`, `EVAL_THINKING` (minimal|low|medium|high), `EVAL_ONLY=name,part`, `EVAL_TRACE=1`. Add a case to `test/genie/live/genie_eval_cases.dart` whenever the agent misbehaves in real use. Last result (3.1-flash-lite, minimal thinking): 57/60, p50 ~1.9s, ~2.2 model calls per request.
+- **Switch model / thinking without a release**: Firestore `app_config/ai_config { chatModel, thinkingLevel }` (`AiRuntimeConfig`). The Worker must have a price for the model (`CHAT_RATES` in `backend/wallet-worker/src/pricing.ts`, mirrored in `ai_gateway/pricing.dart`); 3.6/3.8 Flash prices double on 2027-01-01.
+- **Raise one user's AI limit**: `node backend/wallet-worker/scripts/wallet-admin.mjs set-allowance <email> 100 --now` (default is ₹50/month).
+- **Voice**: `AudioFrontEnd` (high-pass, near-talker gate, gentle gain) cleans audio sent to speech recognition; the local backup stays raw. Press-and-hold the mic to talk, release to send. Entry points: widget, launcher long-press shortcuts, Quick Settings tile (all open `stitchgenie://chat`).
+
 ## Rule #1: never break existing functionality
 
 Before touching any shared file (model, service, widget, route used in more than one place), stop and spend real time confirming the change is safe. This matters more than speed.

@@ -112,3 +112,22 @@ Eval set (Strategy F) starts in phase 1 and grows with each phase.
 - Whether her phone supports `NoiseSuppressor` (quick device test).
 - Which Indian-language speech mix she actually uses, so we tune the STT language and prompt.
 - How much ₹20/month covers once she uses it daily. May need a higher allowance for her account.
+
+
+## 5. What was built (2026-10-28)
+
+| Area | Status |
+|---|---|
+| Wallet ₹50/month, per-user override, admin script | Done, deployed |
+| Unified agent (skills, tools, live context, entity pre-resolution, fast finish) | Done, in the chat |
+| New actions: create orders (+customer, +measurements), add measurement, add customer, add note, WhatsApp draft | Done, confirm cards |
+| Model choice | One model: `gemini-3.1-flash-lite`, minimal thinking; switchable remotely |
+| Tests | Scripted-model integration tests on real SQLite + live code-graded evals |
+| Voice cleanup | High-pass + near-talker gate + gain in the live mic; platform noise suppression and echo cancel on |
+| Hold-to-talk | Hold the mic, release to send |
+| Fewer taps | Widget, launcher shortcuts, Quick Settings tile |
+| Not done | Streaming replies; floating mic on every screen; Order Creator using the new read tools; Gemini Live; audio straight to the agent |
+
+Measured: with the first version of the agent, 29/40 eval cases passed at ~9.6 s median and 6.4 model calls each; after pre-loading likely customers and orders, moving live data into the user message, writing the confirm line locally and blocking repeated calls: 57/60 at ~1.9 s and 2.2 calls, with about a third of the tokens.
+
+Voice cleanup, measured on speech from two macOS voices (owner close, chatter quieter) transcribed by Gemini: owner words recovered 7.9/9 raw vs 8.2/9 cleaned; chatter words leaking into the transcript 15.6 raw vs 10.3 cleaned on average, and roughly halved when the chatter was 20 dB or more below the owner. It does not help when the other voice is within ~14 dB, and cannot separate voices that overlap the owner's own words.
