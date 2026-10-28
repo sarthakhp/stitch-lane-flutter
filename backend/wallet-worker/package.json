@@ -5,11 +5,14 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "secrets": "echo 'Run: wrangler secret put GEMINI_API_KEY / SARVAM_API_KEY / FIREBASE_SERVICE_ACCOUNT_JSON'"
+    "secrets": "echo 'Run: wrangler secret put GEMINI_API_KEY / SARVAM_API_KEY / FIREBASE_SERVICE_ACCOUNT_JSON'",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",
     "typescript": "^5.6.0",
+    "vitest": "^2.1.9",
     "wrangler": "^4.86.0"
   },
   "dependencies": {

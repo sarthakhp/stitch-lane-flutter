@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'drive_auth_service.dart';
 import 'backup_guard.dart';
+import 'backup_safety/backup_retention.dart';
 import '../../utils/app_logger.dart';
 import '../../constants/app_constants.dart';
 
@@ -89,6 +90,76 @@ class DriveService {
     }
   }
 
+  /// Best effort, after a good upload: keep today's copy of the backup under a
+  /// dated name (replacing an earlier one from the same day) and prune older
+  /// copies per [BackupRetention]. A failure here must never fail the backup.
+  static Future<void> _keepDatedCopy(
+    drive.DriveApi driveApi,
+    String folderId,
+    String currentFileId,
+  ) async {
+    try {
+      final now = DateTime.now();
+      final todayName = BackupRetention.fileNameFor(now);
+      final existing = await _listDatedFiles(driveApi, folderId);
+
+      for (final f in existing.where((f) => f.name == todayName)) {
+        await driveApi.files.delete(f.id);
+      }
+      await driveApi.files.copy(
+        drive.File()
+          ..name = todayName
+          ..parents = [folderId],
+        currentFileId,
+      );
+
+      final names = [...existing.map((f) => f.name), todayName];
+      final doomed = BackupRetention.toDelete(names, now).toSet();
+      for (final f in existing.where((f) => doomed.contains(f.name))) {
+        await driveApi.files.delete(f.id);
+      }
+    } catch (e) {
+      AppLogger.warning('Could not keep a dated backup copy: $e');
+    }
+  }
+
+  static Future<List<({String id, String name})>> _listDatedFiles(
+    drive.DriveApi driveApi,
+    String folderId,
+  ) async {
+    final out = <({String id, String name})>[];
+    String? pageToken;
+    do {
+      final page = await driveApi.files.list(
+        q: "name contains '${BackupRetention.filePrefix}' and '$folderId' in parents and trashed=false",
+        spaces: 'appDataFolder',
+        $fields: 'nextPageToken, files(id, name)',
+        pageSize: 100,
+        pageToken: pageToken,
+      );
+      for (final f in page.files ?? const <drive.File>[]) {
+        if (f.id != null &&
+            f.name != null &&
+            BackupRetention.dateOf(f.name!) != null) {
+          out.add((id: f.id!, name: f.name!));
+        }
+      }
+      pageToken = page.nextPageToken;
+    } while (pageToken != null);
+    return out;
+  }
+
+  /// Dated copies available to restore, newest first.
+  static Future<List<({String name, DateTime date})>> listDatedBackups() async {
+    final driveApi = await getDriveApi();
+    final folderId = await _getAppDataFolderId(driveApi);
+    if (folderId == null) return const [];
+    final files = await _listDatedFiles(driveApi, folderId);
+    return [
+      for (final f in files) (name: f.name, date: BackupRetention.dateOf(f.name)!),
+    ]..sort((a, b) => b.date.compareTo(a.date));
+  }
+
   static const String _itemCountProp = 'itemCount';
 
   /// Item count stored on the existing Drive file at its last upload, or null
@@ -166,6 +237,7 @@ class DriveService {
       );
       _verifyUploadedSize(updated, bytes.length);
       AppLogger.info('Backup file updated successfully');
+      await _keepDatedCopy(driveApi, folderId, existingFileId);
     } else {
       AppLogger.info('Creating new backup file...');
       final file = drive.File()
@@ -180,6 +252,7 @@ class DriveService {
       );
       _verifyUploadedSize(created, bytes.length);
       AppLogger.info('Backup file created successfully');
+      if (created.id != null) await _keepDatedCopy(driveApi, folderId, created.id!);
     }
   }
 
@@ -192,8 +265,10 @@ class DriveService {
   /// is not: it is snapshotted before that backup's own success is recorded.
   /// [previous] fetches the copy kept before the latest upload (see
   /// [previousBackupFileName]) instead of the latest backup.
+  /// [fileName] fetches one dated copy (see [listDatedBackups]).
   static Future<({String json, DateTime? modifiedTime})?> downloadBackupWithTime({
     bool previous = false,
+    String? fileName,
   }) async {
     final driveApi = await getDriveApi();
     final folderId = await _getAppDataFolderId(driveApi);
@@ -205,7 +280,9 @@ class DriveService {
     final fileId = await _findBackupFile(
       driveApi,
       folderId,
-      names: previous ? [previousBackupFileName] : null,
+      names: fileName != null
+          ? [fileName]
+          : (previous ? [previousBackupFileName] : null),
     );
 
     if (fileId == null) {

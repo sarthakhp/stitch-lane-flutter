@@ -97,7 +97,7 @@ void main() {
 
   group('high-pass', () {
     test('mains hum at 50 Hz is cut hard, speech-band tones pass', () {
-      final cfg = const AudioFrontEndConfig(proximityGate: false, autoGain: false);
+      const cfg = AudioFrontEndConfig(proximityGate: false, autoGain: false);
       final hum = _run(AudioFrontEnd(config: cfg), _tone(50, 1, 0.2));
       final voice = _run(AudioFrontEnd(config: cfg), _tone(1000, 1, 0.2));
       expect(_db(hum, 0.5, 1.0), lessThan(_db(Float64List.fromList(_tone(50, 1, 0.2)), 0.5, 1.0) - 12));
@@ -106,7 +106,7 @@ void main() {
     });
 
     test('a constant DC offset is removed', () {
-      final cfg = const AudioFrontEndConfig(proximityGate: false, autoGain: false);
+      const cfg = AudioFrontEndConfig(proximityGate: false, autoGain: false);
       final out = _run(AudioFrontEnd(config: cfg), List.filled(_sr, 0.2));
       expect(_db(out, 0.5, 1.0), lessThan(-50));
     });
@@ -122,7 +122,7 @@ void main() {
         ..._speech(1.5, amp: far.toDouble(), f0: 210),
         ..._speech(1.5, amp: near),
       ];
-      final cfg = const AudioFrontEndConfig(autoGain: false);
+      const cfg = AudioFrontEndConfig(autoGain: false);
       final out = _run(AudioFrontEnd(config: cfg), input);
 
       final inNear = _db(Float64List.fromList(input.sublist(0, _sr)), 0, 1);

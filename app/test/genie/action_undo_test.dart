@@ -158,8 +158,8 @@ void main() {
     });
 
     test('a failed action, and a WhatsApp draft, have nothing to undo', () async {
-      final failed = ProposedAction(
-          id: 'x', kind: ProposedActionKind.createOrders, params: const {}, candidateOrderIds: const []);
+      const failed = ProposedAction(
+          id: 'x', kind: ProposedActionKind.createOrders, params: {}, candidateOrderIds: []);
       expect(
           ActionUndo.forStandalone(
               action: failed, result: const ActionResult(false, 'no'), deps: shop.deps()),

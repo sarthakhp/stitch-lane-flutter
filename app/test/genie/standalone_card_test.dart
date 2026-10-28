@@ -68,10 +68,10 @@ void main() {
 
   testWidgets('a draft message shows its text and an Open WhatsApp button',
       (tester) async {
-    final msg = ProposedAction(
+    const msg = ProposedAction(
       id: 'm1',
       kind: ProposedActionKind.sendMessage,
-      candidateOrderIds: const [],
+      candidateOrderIds: [],
       params: {
         'customerId': 'c1',
         'customerName': 'Priya Shah',

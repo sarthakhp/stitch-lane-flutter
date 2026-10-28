@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import '../../backend/backend.dart';
 import '../../utils/app_logger.dart';
 import 'auto_backup_service.dart';
+import 'backup_safety/backup_alerts.dart';
+import 'backup_safety/backup_drill_service.dart';
 import 'drive_service.dart';
 
 class AppLifecycleBackupService with WidgetsBindingObserver {
@@ -51,6 +53,12 @@ class AppLifecycleBackupService with WidgetsBindingObserver {
 
     try {
       _isBackupInProgress = true;
+
+      // Quiet and throttled: tells the developer if backups have been broken
+      // for a day or more, whatever the auto-backup switch says.
+      await BackupAlerts.check(_settingsRepository!);
+      // About once a week, prove the cloud backup can actually be read.
+      await BackupDrillService.runIfDue();
 
       final settings = await _settingsRepository!.getSettings();
 

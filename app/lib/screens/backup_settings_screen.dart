@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../presentation/widgets/backup/backup_drill_tile.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../backend/backend.dart';
@@ -72,7 +73,10 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
                             _handleRestore(context, previous: true),
                         onExport: () => _handleExport(context),
                         onImport: () => _handleImport(context),
+                        onRestoreOlder: () => _handleRestoreOlder(context),
                       ),
+                      const SizedBox(height: AppConfig.spacing24),
+                      const BackupDrillTile(),
                       const SizedBox(height: AppConfig.spacing24),
                       _AutoBackupSection(
                         settingsState: settingsState,
@@ -139,14 +143,69 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     await runManualBackup(context);
   }
 
+  /// Lists the daily and weekly copies kept on Drive and restores the one the
+  /// user picks (through the same safe restore as everything else).
+  Future<void> _handleRestoreOlder(BuildContext context) async {
+    final backupState = context.read<BackupState>();
+    backupState.setLoading(true);
+    List<({String name, DateTime date})> copies;
+    try {
+      copies = await DriveService.listDatedBackups();
+    } catch (e) {
+      backupState.setError('Could not list older backups: $e');
+      return;
+    } finally {
+      backupState.setLoading(false);
+    }
+    if (!context.mounted) return;
+    if (copies.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No older backups yet. A copy is kept for each day '
+              'from now on.'),
+        ),
+      );
+      return;
+    }
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(
+              title: Text('Restore which backup?'),
+              subtitle: Text('Pick a day. Your current data is saved first.'),
+            ),
+            for (final c in copies)
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: Text(DateFormat('EEEE, d MMMM y').format(c.date)),
+                onTap: () => Navigator.pop(ctx, c.name),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    await _handleRestore(context, fileName: picked);
+  }
+
   /// [previous] restores the copy kept before the latest backup: the way back
   /// if the latest upload turns out to be bad.
-  Future<void> _handleRestore(BuildContext context, {bool previous = false}) async {
+  Future<void> _handleRestore(
+    BuildContext context, {
+    bool previous = false,
+    String? fileName,
+  }) async {
     final backupState = context.read<BackupState>();
     try {
       backupState.setLoading(true);
       backupState.setProgress(0.2);
-      final download = await DriveService.downloadBackupWithTime(previous: previous);
+      final download = await DriveService.downloadBackupWithTime(
+        previous: previous,
+        fileName: fileName,
+      );
       final backupJson = download?.json;
       if (backupJson == null) {
         final missing = previous
@@ -173,7 +232,11 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
 
       final confirmed = await ConfirmationDialog.show(
         context: context,
-        title: previous ? 'Restore previous backup' : 'Restore from Backup',
+        title: fileName != null
+            ? 'Restore older backup'
+            : previous
+                ? 'Restore previous backup'
+                : 'Restore from Backup',
         content:
             'This will replace all current data with the backup from ${_formatDate(DateTime.parse(metadata['timestamp']))}.\n\nBackup contains:\n• ${metadata['customerCount']} customers\n• ${metadata['orderCount']} orders\n• ${metadata['measurementCount']} measurements\n• $imageCount images\n\nThis action cannot be undone.',
         confirmText: 'Restore',
@@ -355,7 +418,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
             '• ${metadata['measurementCount']} measurements\n'
             '• ${metadata['imageCount']} images\n'
             '• ${metadata['audioCount']} audio files\n\n'
-            'Your current data will be backed up in memory. If the import fails, it will be restored automatically.',
+            'A safety copy of your current data is saved first. If anything goes wrong, nothing is changed.',
         confirmText: 'Import',
         cancelText: 'Cancel',
       );
@@ -368,17 +431,8 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
       // 4. Perform the import
       backupState.setLoading(true);
 
-      final customerRepository = context.read<CustomerRepository>();
-      final orderRepository = context.read<OrderRepository>();
-      final measurementRepository = context.read<MeasurementRepository>();
-      final settingsRepository = context.read<SettingsRepository>();
-
       final result = await BackupImportService.importFromZip(
         zipPath,
-        customerRepository: customerRepository,
-        orderRepository: orderRepository,
-        measurementRepository: measurementRepository,
-        settingsRepository: settingsRepository,
         onProgress: (status) {
           if (context.mounted) {
             backupState.setDetailedProgress(0.5, status);
@@ -389,7 +443,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
       if (!result.success) {
         backupState.setError(result.error ?? 'Import failed');
         if (context.mounted) {
-          // Reload states since rollback happened
+          // Reload states in case anything changed
           await _reloadAllStates(context);
         }
         if (context.mounted) {
@@ -774,6 +828,7 @@ class _BackupActionsSection extends StatelessWidget {
   final VoidCallback onBackup;
   final VoidCallback onRestore;
   final VoidCallback onRestorePrevious;
+  final VoidCallback onRestoreOlder;
   final VoidCallback onExport;
   final VoidCallback onImport;
 
@@ -783,6 +838,7 @@ class _BackupActionsSection extends StatelessWidget {
     required this.onBackup,
     required this.onRestore,
     required this.onRestorePrevious,
+    required this.onRestoreOlder,
     required this.onExport,
     required this.onImport,
   });
@@ -848,6 +904,10 @@ class _BackupActionsSection extends StatelessWidget {
             TextButton(
               onPressed: backupState.isLoading ? null : onRestorePrevious,
               child: const Text('Restore previous backup'),
+            ),
+            TextButton(
+              onPressed: backupState.isLoading ? null : onRestoreOlder,
+              child: const Text('Restore an older backup'),
             ),
             const SizedBox(height: AppConfig.spacing8),
             Row(

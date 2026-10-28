@@ -32,7 +32,7 @@ void main() {
         ('add_order', {'title': 'Blouse', 'value': 700}),
         ('add_measurement', {'description': '### Blouse\n- **Bust:** 38'}),
       ]),
-      Turn.raw('Drafted 1 order with her saved measurements.'),
+      const Turn.raw('Drafted 1 order with her saved measurements.'),
     ]);
     final agent = OrderCreatorAgent(model: model, data: const SqliteGenieData());
 
@@ -55,7 +55,7 @@ void main() {
   test('with nothing saved the lookup says so instead of failing', () async {
     final model = ScriptedModel([
       Turn.tools([('get_measurements', {})]),
-      Turn.raw('No saved measurements for her.'),
+      const Turn.raw('No saved measurements for her.'),
     ]);
     final r = await OrderCreatorAgent(model: model).run(
       customer: priya(),

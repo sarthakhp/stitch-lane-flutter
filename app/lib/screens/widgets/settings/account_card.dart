@@ -4,6 +4,8 @@ import '../../../backend/backend.dart';
 import '../../../backend/repositories/sync_outbox.dart';
 import '../../../config/app_config.dart';
 import '../../../domain/domain.dart';
+import '../../../domain/services/backup_safety/sign_out_guard.dart';
+import '../../../presentation/backup_flow.dart';
 import '../../../presentation/widgets/confirmation_dialog.dart';
 
 class AccountCard extends StatelessWidget {
@@ -78,7 +80,64 @@ class AccountCard extends StatelessWidget {
     return 'Last backup: $ago. Anything changed since then will be lost.';
   }
 
+  /// Before the usual confirmations: if signing out would lose anything for
+  /// good (no recent backup, changes not synced), steer to a backup first.
+  /// Returns false to stop (cancelled, or the backup did not complete).
+  Future<bool> _backUpFirstIfRisky(BuildContext context) async {
+    var unsynced = 0;
+    try {
+      unsynced = await SyncOutbox.count();
+    } catch (_) {}
+    if (!context.mounted) return false;
+    final guard = SignOutGuard(
+      unsyncedChanges: unsynced,
+      lastBackup: context.read<SettingsState>().settings.lastBackupTime,
+      now: DateTime.now(),
+    );
+    if (!guard.risky) return true;
+
+    final choice = await showDialog<_RiskChoice>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.warning_amber_rounded,
+            color: Theme.of(ctx).colorScheme.error),
+        title: const Text('Back up before signing out?'),
+        content: Text(guard.warning),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _RiskChoice.cancel),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _RiskChoice.signOutAnyway),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(ctx).colorScheme.error),
+            child: const Text('Sign out anyway'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, _RiskChoice.backUp),
+            child: const Text('Back up now'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return false;
+    switch (choice) {
+      case _RiskChoice.signOutAnyway:
+        return true;
+      case _RiskChoice.backUp:
+        // A backup holds every local row, including changes that have not
+        // synced yet, so a completed one makes signing out safe.
+        return runManualBackup(context);
+      case _RiskChoice.cancel:
+      case null:
+        return false;
+    }
+  }
+
   Future<void> _handleSignOut(BuildContext context) async {
+    if (!await _backUpFirstIfRisky(context) || !context.mounted) return;
+
     // Signing out clears all local data, so confirm twice to be sure it isn't
     // an accidental tap.
     final confirmed = await ConfirmationDialog.show(
@@ -167,3 +226,4 @@ class AccountCard extends StatelessWidget {
   }
 }
 
+enum _RiskChoice { cancel, signOutAnyway, backUp }

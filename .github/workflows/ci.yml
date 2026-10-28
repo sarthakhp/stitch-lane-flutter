@@ -1,0 +1,57 @@
+name: CI
+
+# Runs on every push to any branch and on every pull request, so a broken
+# change is caught before it reaches main. (The release build in
+# build-release-apk.yml re-runs analyze + tests before it ships anything.)
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.5" # keep in sync with local `flutter --version`
+          channel: stable
+          cache: true
+
+      # The tests use the machine's own SQLite (see the hooks section of
+      # app/pubspec.yaml), so the runner needs its library.
+      - name: Install SQLite
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: flutter analyze
+        working-directory: app
+        run: flutter analyze --no-fatal-infos
+
+      - name: flutter test
+        working-directory: app
+        run: flutter test
+
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/wallet-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: backend/wallet-worker/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

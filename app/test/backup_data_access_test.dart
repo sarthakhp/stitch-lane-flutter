@@ -185,7 +185,7 @@ void main() {
 
     test('a backup from a newer app is refused before anything changes', () async {
       await seedOriginal();
-      final future = '{"formatVersion":${BackupFormat.current + 1},"boxes":{}}';
+      const future = '{"formatVersion":${BackupFormat.current + 1},"boxes":{}}';
 
       await expectLater(BackupService.restoreBackup(future),
           throwsA(isA<BackupFormatException>()));

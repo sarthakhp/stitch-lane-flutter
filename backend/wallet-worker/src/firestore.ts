@@ -7,7 +7,7 @@ import { getFirestoreAccessToken } from './firestoreAuth';
 export const DEFAULT_ALLOWANCE_MINOR = 5000;
 
 /** Per-user allowance override, else the default. */
-function allowanceOf(fields: Record<string, FirestoreValue> | undefined): number {
+export function allowanceOf(fields: Record<string, FirestoreValue> | undefined): number {
   const raw = fields?.allowanceMinor?.integerValue;
   const n = raw === undefined ? NaN : Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_ALLOWANCE_MINOR;
@@ -19,7 +19,7 @@ export class WalletEmptyError extends Error {
   }
 }
 
-interface FirestoreValue {
+export interface FirestoreValue {
   integerValue?: string;
   stringValue?: string;
   doubleValue?: number;

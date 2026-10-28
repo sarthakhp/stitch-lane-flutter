@@ -75,9 +75,13 @@ class BackupService {
   /// Replaces local data with [backupJson]. Everything is decoded and
   /// validated BEFORE the database is touched, and the database change is a
   /// single transaction, so a bad or interrupted restore changes nothing.
+  ///
+  /// [hydrateMedia] false skips the follow-up download of photos and recordings
+  /// from Drive, for sources that already carry them (a zip import).
   static Future<void> restoreBackup(
     String backupJson, {
     DateTime? backupTakenAt,
+    bool hydrateMedia = true,
   }) async {
     final decoded = jsonDecode(backupJson);
     if (decoded is! Map<String, dynamic>) {
@@ -90,7 +94,7 @@ class BackupService {
       backupTakenAt: backupTakenAt,
     );
     await BackupDataAccess.replaceAll(data);
-    await afterRestore();
+    if (hydrateMedia) await afterRestore();
   }
 
   /// What happens once the data is safely restored: photos and audio download
