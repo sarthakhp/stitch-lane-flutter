@@ -32,7 +32,7 @@ dependencies:
   audioplayers: ^6.0.0
   flutter_pcm_sound: ^3.3.3
   flutter_dotenv: ^6.0.0
-  flutter_quill: ^11.5.0
+  flutter_quill: ^11.6.0
   markdown_quill: ^4.3.0
   flutter_markdown_plus: ^1.0.6
   markdown: ^7.3.0

@@ -13,6 +13,8 @@ import '../domain/state/permission_controller.dart';
 import '../domain/services/home_widget/home_widget_service.dart';
 import '../utils/startup_orchestrator.dart';
 import '../utils/startup_tracker.dart';
+import '../presentation/widgets/common/genie_nav_icon.dart';
+import '../presentation/widgets/common/tablet_body_inset.dart';
 import 'shell/shell_tab_navigator_access.dart';
 import 'shell/tab_navigator.dart';
 import 'tabs/home_tab.dart';
@@ -254,14 +256,14 @@ class _MainShellScreenState extends State<MainShellScreen>
                   label: Text('Customers'),
                 ),
                 NavigationRailDestination(
-                  icon: Icon(Icons.auto_awesome_outlined),
-                  selectedIcon: Icon(Icons.auto_awesome),
+                  icon: GenieNavIcon(selected: false),
+                  selectedIcon: GenieNavIcon(selected: true),
                   label: Text('Assistant'),
                 ),
               ],
             ),
             const VerticalDivider(thickness: 1, width: 1),
-            Expanded(child: body),
+            Expanded(child: TabletBodyInset(child: body)),
           ],
         ),
       );
@@ -288,8 +290,8 @@ class _MainShellScreenState extends State<MainShellScreen>
               label: 'Customers',
             ),
             NavigationDestination(
-              icon: Icon(Icons.auto_awesome_outlined),
-              selectedIcon: Icon(Icons.auto_awesome),
+              icon: GenieNavIcon(selected: false),
+              selectedIcon: GenieNavIcon(selected: true),
               label: 'Assistant',
             ),
           ],
