@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../domain/services/sarvam_stt_provider.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -295,8 +296,15 @@ class LiveVoiceInputController extends ChangeNotifier
       // A real recording that produced no text is a failure the user must see,
       // not a silent cancel. Under about a second is just an accidental tap.
       if (await _recordedSpeech(wavPath)) {
+        // The live stream gave nothing (slow or dropped connection). The audio
+        // is saved on the phone, so transcribe that file instead, retrying.
+        final text = await _transcribeSavedRecording(wavPath!);
+        if (text != null) {
+          _finalText = text;
+          return _finalize();
+        }
         _setErrorState("Couldn't turn your voice into text. "
-            'Check your internet and tap Retry to try the saved recording again.');
+            'Check your internet and tap Retry to say it again.');
         return null;
       }
       _state = VoiceInputState.done;
@@ -326,6 +334,24 @@ class LiveVoiceInputController extends ChangeNotifier
     safeNotify();
 
     return _formattedText ?? _finalText;
+  }
+
+  Future<String?> _transcribeSavedRecording(String wavPath) async {
+    const delays = [Duration.zero, Duration(seconds: 2), Duration(seconds: 5)];
+    for (var i = 0; i < delays.length; i++) {
+      await Future.delayed(delays[i]);
+      if (isDisposed) return null;
+      try {
+        final text = (await SarvamSttProvider().transcribe(wavPath))?.trim();
+        if (text != null && text.isNotEmpty) {
+          AppLogger.info('LiveVoiceInputController: recovered text from saved recording');
+          return text;
+        }
+      } catch (e) {
+        AppLogger.warning('LiveVoiceInputController: saved-recording attempt ${i + 1} failed: $e');
+      }
+    }
+    return null;
   }
 
   /// 16 kHz, 16-bit mono: 32,000 bytes a second, so ~1 s of audio.
