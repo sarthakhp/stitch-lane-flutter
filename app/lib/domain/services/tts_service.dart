@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/markdown_helper.dart';
+import 'on_device_tts.dart';
 import 'sarvam_streaming_tts_provider.dart';
 import 'streaming_tts_provider.dart';
 import 'tts_voice_resolver.dart';
@@ -16,6 +17,11 @@ class TtsService {
 
   SarvamStreamingTtsProvider? _provider;
   final _warm = TtsWarmConnection();
+  // Sarvam bills per character (about ₹0.30 for a 100-character reply), so the
+  // phone's own free voice is used whenever it has the language installed.
+  final _onDevice = OnDeviceTts();
+  final _onDeviceStatus = <String, OnDeviceVoiceStatus>{};
+  bool _speakingOnDevice = false;
   String? _lastSpeaker;
   StreamSubscription<TtsAudioChunk>? _audioSubscription;
   StreamSubscription<StreamingTtsEventData>? _eventSubscription;
@@ -40,6 +46,11 @@ class TtsService {
   /// Holds the already-buffered audio (the native buffer drains in ~150ms);
   /// [resume] continues from the queue.
   void pause() {
+    // The phone's engine can't pause mid-sentence; pausing stops it.
+    if (_speakingOnDevice) {
+      stop();
+      return;
+    }
     if (!_isActive || !_playbackStarted || _isPaused) return;
     _isPaused = true;
     _emitState(TtsPlaybackState.paused);
@@ -59,7 +70,10 @@ class TtsService {
   /// likely reply language. Safe to call repeatedly; never throws.
   Future<void> prewarm(String speaker, {String textHint = ''}) async {
     _lastSpeaker = speaker;
-    await _warm.warm(TtsVoicePlan.resolve(textHint, speaker));
+    final plan = TtsVoicePlan.resolve(textHint, speaker);
+    // Opening the paid connection is only useful if the paid voice will be used.
+    if (await _onDeviceStatusFor(plan.languageCode) == OnDeviceVoiceStatus.installed) return;
+    await _warm.warm(plan);
     if (!_isActive) {
       try {
         await _initPlayer();
@@ -84,10 +98,11 @@ class TtsService {
     _emitState(TtsPlaybackState.connecting);
 
     try {
-      await _initPlayer();
-
-      _lastSpeaker = speaker;
       final plan = TtsVoicePlan.resolve(stripped, speaker);
+      _lastSpeaker = speaker;
+      if (await _speakOnDevice(stripped, plan.languageCode)) return;
+
+      await _initPlayer();
       final warm = await _warm.take(plan);
       if (warm != null) {
         _provider = warm;
@@ -114,6 +129,31 @@ class TtsService {
     }
   }
 
+  Future<OnDeviceVoiceStatus> _onDeviceStatusFor(String languageCode) async =>
+      _onDeviceStatus[languageCode] ??= await _onDevice.status(languageCode);
+
+  /// Free path. Returns false (and speaks nothing) if the phone lacks the voice.
+  Future<bool> _speakOnDevice(String text, String languageCode) async {
+    if (await _onDeviceStatusFor(languageCode) != OnDeviceVoiceStatus.installed) {
+      return false;
+    }
+    _onDevice.onDone = () {
+      if (!_speakingOnDevice) return;
+      _speakingOnDevice = false;
+      _isActive = false;
+      _isPaused = false;
+      _currentText = null;
+      _emitState(TtsPlaybackState.idle);
+    };
+    _speakingOnDevice = true;
+    if (!await _onDevice.speak(text, languageCode)) {
+      _speakingOnDevice = false;
+      return false;
+    }
+    _emitState(TtsPlaybackState.playing);
+    return true;
+  }
+
   Future<void> _initPlayer() async {
     if (_playerInitialized) return;
     await FlutterPcmSound.setup(
@@ -128,6 +168,10 @@ class TtsService {
   }
 
   Future<void> stop() async {
+    if (_speakingOnDevice) {
+      _speakingOnDevice = false;
+      await _onDevice.stop();
+    }
     if (!_isActive && !_playbackStarted) return;
     _isActive = false;
     _isPaused = false;

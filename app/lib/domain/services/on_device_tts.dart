@@ -19,6 +19,15 @@ enum OnDeviceVoiceStatus {
 class OnDeviceTts {
   final FlutterTts _tts = FlutterTts();
 
+  /// Called when the engine finishes, is stopped, or fails; set before [speak].
+  void Function()? onDone;
+
+  OnDeviceTts() {
+    _tts.setCompletionHandler(() => onDone?.call());
+    _tts.setCancelHandler(() => onDone?.call());
+    _tts.setErrorHandler((_) => onDone?.call());
+  }
+
   Future<OnDeviceVoiceStatus> status(String languageCode) async {
     try {
       final available = await _tts.isLanguageAvailable(languageCode);
