@@ -15,6 +15,10 @@ class TtsService {
   static const _sampleRate = 22050;
   static const _channels = 1;
 
+  /// Sarvam's voice is billed per character and was too expensive for the ₹50
+  /// monthly allowance, so it is off. Flip to bring it back as a fallback.
+  static const allowPaidVoice = false;
+
   SarvamStreamingTtsProvider? _provider;
   final _warm = TtsWarmConnection();
   // Sarvam bills per character (about ₹0.30 for a 100-character reply), so the
@@ -72,6 +76,7 @@ class TtsService {
     _lastSpeaker = speaker;
     final plan = TtsVoicePlan.resolve(textHint, speaker);
     // Opening the paid connection is only useful if the paid voice will be used.
+    if (!allowPaidVoice) return;
     if (await _onDeviceStatusFor(plan.languageCode) == OnDeviceVoiceStatus.installed) return;
     await _warm.warm(plan);
     if (!_isActive) {
@@ -101,6 +106,13 @@ class TtsService {
       final plan = TtsVoicePlan.resolve(stripped, speaker);
       _lastSpeaker = speaker;
       if (await _speakOnDevice(stripped, plan.languageCode)) return;
+      if (!allowPaidVoice) {
+        AppLogger.warning('TtsService: no on-device voice for ${plan.languageCode}; paid voice is off');
+        _isActive = false;
+        _currentText = null;
+        _emitState(TtsPlaybackState.error);
+        return;
+      }
 
       await _initPlayer();
       final warm = await _warm.take(plan);
