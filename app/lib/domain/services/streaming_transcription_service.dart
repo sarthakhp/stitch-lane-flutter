@@ -15,6 +15,14 @@ class StreamingTranscriptionService {
   /// as failed (error event) instead of leaving the user speaking into a void.
   static const Duration _connectTimeout = Duration(seconds: 15);
 
+  /// After the final flush: wait this long when no speech was detected, and up
+  /// to [_maxFinalWait] when there was, since a late-opening socket has to
+  /// transcribe everything that was queued while it connected.
+  static const Duration _quietFinalWait = Duration(milliseconds: 1500);
+  static const Duration _maxFinalWait = Duration(seconds: 10);
+  static const Duration _settleAfterLastText = Duration(milliseconds: 700);
+  DateTime? _lastFinalTextAt;
+
   /// Most audio queued while connecting: 30s of 16 kHz 16-bit mono. The local
   /// backup recording keeps everything regardless; this only bounds memory.
   static const int _maxPendingBytes = 16000 * 2 * 30;
@@ -138,6 +146,7 @@ class StreamingTranscriptionService {
               _accumulatedTranscript.write(' ');
             }
             _accumulatedTranscript.write(transcript.text);
+            _lastFinalTextAt = DateTime.now();
           }
           _transcriptController.add(transcript);
         }
@@ -198,8 +207,7 @@ class StreamingTranscriptionService {
     // Fire-and-forget flush — tells server to finalize any remaining buffer
     _provider?.sendFlush();
 
-    // Brief grace period for last transcripts to arrive
-    await Future.delayed(const Duration(milliseconds: 1500));
+    await _waitForFinalText();
 
     await _recorder?.stop();
     await _provider?.close();
@@ -207,9 +215,33 @@ class StreamingTranscriptionService {
     _isActive = false;
 
     final result = _accumulatedTranscript.toString().trim();
+    _lastFinalTextAt = null;
     AppLogger.info('StreamingTranscription: final transcript (${result.length} chars)');
 
     return result.isEmpty ? null : result;
+  }
+
+  Future<void> _waitForFinalText() async {
+    final fe = _frontEnd;
+    final heardSpeech = fe == null || fe.framesIn - fe.framesGated > 5;
+    final limit = heardSpeech ? _maxFinalWait : _quietFinalWait;
+    final started = DateTime.now();
+    while (DateTime.now().difference(started) < limit) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      final last = _lastFinalTextAt;
+      if (last != null &&
+          DateTime.now().difference(last) >= _settleAfterLastText) {
+        return;
+      }
+      if (last == null && !heardSpeech &&
+          DateTime.now().difference(started) >= _quietFinalWait) {
+        return;
+      }
+    }
+    if (heardSpeech && _accumulatedTranscript.isEmpty) {
+      AppLogger.warning('StreamingTranscription: speech heard but no text came back in '
+          '${_maxFinalWait.inSeconds}s');
+    }
   }
 
   void _logFrontEnd() {

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -291,6 +292,13 @@ class LiveVoiceInputController extends ChangeNotifier
     }
 
     if (_finalText.isEmpty) {
+      // A real recording that produced no text is a failure the user must see,
+      // not a silent cancel. Under about a second is just an accidental tap.
+      if (await _recordedSpeech(wavPath)) {
+        _setErrorState("Couldn't turn your voice into text. "
+            'Check your internet and tap Retry to try the saved recording again.');
+        return null;
+      }
       _state = VoiceInputState.done;
       safeNotify();
       return null;
@@ -318,6 +326,16 @@ class LiveVoiceInputController extends ChangeNotifier
     safeNotify();
 
     return _formattedText ?? _finalText;
+  }
+
+  /// 16 kHz, 16-bit mono: 32,000 bytes a second, so ~1 s of audio.
+  Future<bool> _recordedSpeech(String? wavPath) async {
+    if (wavPath == null) return false;
+    try {
+      return await File(wavPath).length() > 32000 + 44;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
