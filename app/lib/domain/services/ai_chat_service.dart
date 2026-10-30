@@ -62,13 +62,17 @@ class AiChatService {
     await AiChatHistory.clear();
   }
 
+  /// Off: the recording is already transcribed with her shop's context, so
+  /// handing the model the audio too would only add cost. Flip to also send it.
+  static const sendVoiceClipToModel = false;
+
   /// About 30 s of 16 kHz mono; longer clips go as text only.
   static const _maxClipBytes = 1000000;
 
   /// The recording as an inline audio part, or null if there is none, it is
   /// too long, or it can't be read (the text still carries the request).
   static Future<ChatAudioPart?> _clipFrom(String? wavPath) async {
-    if (wavPath == null) return null;
+    if (wavPath == null || !sendVoiceClipToModel) return null;
     try {
       final file = File(wavPath);
       if (await file.length() > _maxClipBytes) return null;

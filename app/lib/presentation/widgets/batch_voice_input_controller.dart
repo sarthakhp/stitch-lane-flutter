@@ -29,6 +29,10 @@ class BatchVoiceInputController extends ChangeNotifier
   final String? formattingModelName;
   final String? formattingPromptOverride;
 
+  /// Builds the transcription prompt at stop time (so it can include her
+  /// current customer names). Null uses the plain default.
+  final Future<String> Function()? transcriptionPrompt;
+
   VoiceInputState _state = VoiceInputState.connecting;
   String _finalText = '';
   String? _formattedText;
@@ -48,6 +52,7 @@ class BatchVoiceInputController extends ChangeNotifier
     this.enableFormatting = false,
     this.formattingModelName,
     this.formattingPromptOverride,
+    this.transcriptionPrompt,
   });
 
   @override
@@ -173,6 +178,7 @@ class BatchVoiceInputController extends ChangeNotifier
       final transcript = await SttService.transcribe(
         wavPath,
         settings: settings,
+        transcriptionPrompt: await transcriptionPrompt?.call(),
       );
       _finalText = (transcript ?? '').trim();
     } catch (e) {

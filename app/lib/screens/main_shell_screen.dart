@@ -13,6 +13,7 @@ import '../domain/state/permission_controller.dart';
 import '../domain/services/home_widget/home_widget_service.dart';
 import '../utils/startup_orchestrator.dart';
 import '../utils/startup_tracker.dart';
+import '../presentation/widgets/common/floating_mic_button.dart';
 import '../presentation/widgets/common/genie_nav_icon.dart';
 import '../presentation/widgets/common/tablet_body_inset.dart';
 import 'shell/shell_tab_navigator_access.dart';
@@ -313,7 +314,24 @@ class _MainShellScreenState extends State<MainShellScreen>
           shellState.popTab();
         }
       },
-      child: scaffold,
+      child: Stack(
+        children: [
+          scaffold,
+          // On the Assistant tab the mic is already in the input bar.
+          if (selectedIndex != 3)
+            Positioned.fill(
+              child: FloatingMicButton(
+                onPressed: () => shellState.switchToAiTab(startVoice: true),
+                // The tablet rail is at the left; the phone nav bar at the
+                // bottom (80 is Material 3's NavigationBar height).
+                reserved: useNavigationRail
+                    ? const EdgeInsets.only(left: 80)
+                    : EdgeInsets.only(
+                        bottom: 80 + MediaQuery.of(context).padding.bottom),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

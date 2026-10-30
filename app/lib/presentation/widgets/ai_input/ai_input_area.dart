@@ -40,6 +40,9 @@ class AiInputArea extends StatefulWidget {
   /// an in-progress recording pauses when the host is hidden (e.g. tab switch).
   final bool active;
 
+  /// Builds the prompt for context-aware transcription (see [VoiceContext]).
+  final Future<String> Function()? transcriptionPrompt;
+
   const AiInputArea({
     super.key,
     required this.controller,
@@ -49,6 +52,7 @@ class AiInputArea extends StatefulWidget {
     this.hintText,
     this.autoStartVoice = false,
     this.active = true,
+    this.transcriptionPrompt,
   });
 
   @override
@@ -147,6 +151,7 @@ class _AiInputAreaState extends State<AiInputArea> {
                   ? context.read<SettingsState>().settings.aiFormattingModel
                   : null,
               enableFormatting: widget.enableFormatting,
+              transcriptionPrompt: widget.transcriptionPrompt,
               onDone: _handleVoiceDone,
               onSend: _handleVoiceSend,
               onCancel: _handleVoiceCancel,

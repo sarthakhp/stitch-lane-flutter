@@ -41,6 +41,10 @@ class StreamingVoiceInput extends StatefulWidget {
   final String? formattingModelName;
   final String? formattingPromptOverride;
 
+  /// When set, her speech is recorded and transcribed by Gemini with this
+  /// prompt (customer names and tailoring terms) instead of streamed live.
+  final Future<String> Function()? transcriptionPrompt;
+
   /// Optional remote control; see [VoiceInputHandle].
   final VoiceInputHandle? handle;
 
@@ -58,6 +62,7 @@ class StreamingVoiceInput extends StatefulWidget {
     this.enableFormatting = false,
     this.formattingModelName,
     this.formattingPromptOverride,
+    this.transcriptionPrompt,
     this.handle,
     this.active = true,
   });
@@ -79,6 +84,7 @@ class _StreamingVoiceInputState extends State<StreamingVoiceInput> {
       enableFormatting: widget.enableFormatting,
       formattingModelName: widget.formattingModelName,
       formattingPromptOverride: widget.formattingPromptOverride,
+      transcriptionPrompt: widget.transcriptionPrompt,
     );
     _controller.addListener(_onControllerUpdate);
     _controller.start();

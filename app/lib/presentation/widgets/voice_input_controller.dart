@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../backend/models/app_settings.dart';
+import '../../domain/services/ai_chat_config.dart' show defaultSttModel;
 import 'batch_voice_input_controller.dart';
 import 'live_voice_input_controller.dart';
 
@@ -58,7 +59,19 @@ abstract class VoiceInputController extends ChangeNotifier {
     bool enableFormatting = false,
     String? formattingModelName,
     String? formattingPromptOverride,
+    Future<String> Function()? transcriptionPrompt,
   }) {
+    // A context-aware prompt only works with Gemini, which reads the whole
+    // recording with the prompt, so it always means record-then-transcribe.
+    if (transcriptionPrompt != null) {
+      return BatchVoiceInputController(
+        settings: settings.copyWith(sttModel: defaultSttModel),
+        enableFormatting: enableFormatting,
+        formattingModelName: formattingModelName,
+        formattingPromptOverride: formattingPromptOverride,
+        transcriptionPrompt: transcriptionPrompt,
+      );
+    }
     final prefix = settings.sttModel.split(':').first;
     if (prefix == 'gemini') {
       return BatchVoiceInputController(

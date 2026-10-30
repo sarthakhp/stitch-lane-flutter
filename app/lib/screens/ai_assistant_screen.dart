@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../domain/services/voice_context.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -481,6 +482,10 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
             onSend: _sendMessage,
             autoStartVoice: widget.autoStartVoice || _voiceKick > 0,
             active: widget.active,
+            // Names and measurements are hard for plain speech recognition;
+            // the model gets her customer list and the tailoring words.
+            transcriptionPrompt: () =>
+                VoiceContext.promptFor(context.read<CustomerRepository>()),
           ),
         ],
       ),
