@@ -2,6 +2,7 @@ import 'package:langchain/langchain.dart';
 
 import '../ai_chat_models.dart';
 import '../ai_gateway/ai_gateway.dart';
+import '../ai_gateway/gemini_rest_serializer.dart';
 import '../ai_gateway/usage_event.dart';
 
 /// One model turn: text and/or tool calls, plus what it cost in tokens.
@@ -20,6 +21,7 @@ abstract class GenieModel {
     Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
+    ChatAudioPart? userAudio,
   });
 }
 
@@ -45,6 +47,7 @@ class GatewayGenieModel implements GenieModel {
     Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
+    ChatAudioPart? userAudio,
   }) async {
     final r = await AiGateway.instance
         .chatViaWorker(
@@ -56,6 +59,7 @@ class GatewayGenieModel implements GenieModel {
           forceTextOnly: forceTextOnly,
           thinkingLevel: thinkingLevel,
           callerTag: callerTag,
+          userAudio: userAudio,
         )
         .timeout(perCallTimeout);
     return GenieModelReply(

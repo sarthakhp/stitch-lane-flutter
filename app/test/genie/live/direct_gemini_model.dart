@@ -34,9 +34,10 @@ class DirectGeminiModel implements GenieModel {
     Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
+    ChatAudioPart? userAudio,
   }) async {
     final body = <String, dynamic>{
-      'contents': GeminiRestSerializer.serializeContents(messages),
+      'contents': GeminiRestSerializer.serializeContents(messages, audio: userAudio),
       'systemInstruction': GeminiRestSerializer.serializeSystemInstruction(messages),
       'generationConfig': {
         if (responseSchema != null) ...{

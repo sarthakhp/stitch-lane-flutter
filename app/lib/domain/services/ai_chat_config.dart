@@ -28,6 +28,12 @@ const aiResponseSchema = {
         'required': ['type', 'id'],
       },
     },
+    'heard': {
+      'type': 'string',
+      'description':
+          'Only when a voice clip is attached: what she actually said, '
+          'written out in her own language. Empty otherwise.',
+    },
     'quick_replies': {
       'type': 'array',
       'items': {'type': 'string'},

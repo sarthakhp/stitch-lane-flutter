@@ -166,6 +166,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     if (ttsSettings.ttsEnabled) _ttsService.prewarm(ttsSettings.ttsSpeaker, textHint: trimmed);
 
     _inputController.clear();
+    final userIndex = _messages.length;
     setState(() {
       _messages.add(AiChatMessage(text: trimmed, isUser: true, wasVoiceInput: wasVoiceInput));
       _isLoading = true;
@@ -187,10 +188,22 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       focusCustomer: focus,
       languageNames:
           LanguagePrompts.hasNative ? LanguagePrompts.names : null,
+      audioWavPath: wasVoiceInput ? audioWavPath : null,
     );
 
     if (mounted) {
       setState(() {
+        // The model heard the audio itself, so show what it understood in
+        // place of the rougher live transcript.
+        final heard = response.heardText;
+        if (wasVoiceInput &&
+            heard != null &&
+            userIndex < _messages.length &&
+            _messages[userIndex].isUser &&
+            heard != trimmed) {
+          _messages[userIndex] =
+              AiChatMessage(text: heard, isUser: true, wasVoiceInput: true);
+        }
         _messages.add(AiChatMessage(
           text: response.text,
           isUser: false,

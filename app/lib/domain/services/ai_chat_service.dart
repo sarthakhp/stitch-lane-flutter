@@ -1,8 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:langchain_google/langchain_google.dart' show clearThoughtSignatureCache;
 import '../../backend/backend.dart';
 import '../../utils/app_logger.dart';
 import 'ai_action/proposed_action.dart';
 import 'ai_gateway/ai_error.dart';
+import 'ai_gateway/gemini_rest_serializer.dart' show ChatAudioPart;
 import 'ai_gateway/wallet_worker_client.dart';
 import 'ai_chat_config.dart';
 import 'ai_chat_history.dart';
@@ -58,6 +62,25 @@ class AiChatService {
     await AiChatHistory.clear();
   }
 
+  /// About 30 s of 16 kHz mono; longer clips go as text only.
+  static const _maxClipBytes = 1000000;
+
+  /// The recording as an inline audio part, or null if there is none, it is
+  /// too long, or it can't be read (the text still carries the request).
+  static Future<ChatAudioPart?> _clipFrom(String? wavPath) async {
+    if (wavPath == null) return null;
+    try {
+      final file = File(wavPath);
+      if (await file.length() > _maxClipBytes) return null;
+      return ChatAudioPart(
+        base64Data: base64Encode(await file.readAsBytes()),
+        mimeType: 'audio/wav',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<AiChatResponse> sendMessage(
     String userMessage, {
     required CustomerRepository customerRepo,
@@ -67,9 +90,11 @@ class AiChatService {
     String? screen,
     Customer? focusCustomer,
     String? languageNames,
+    String? audioWavPath,
     GenieData data = const SqliteGenieData(),
   }) async {
     try {
+      final clip = await _clipFrom(audioWavPath);
       final agent = GenieAgent(
         model: GatewayGenieModel(
           modelName: AiRuntimeConfig.chatModel ?? modelName,
@@ -90,6 +115,7 @@ class AiChatService {
               ),
         languageNames: languageNames,
         historyText: AiChatHistory.buildHistoryText(_exchanges),
+        audio: clip,
       ));
 
       final enriched = await _enrichComponents(
@@ -126,6 +152,7 @@ class AiChatService {
         uiComponents: components,
         proposedActions: enrichedActions,
         quickReplies: result.quickReplies,
+        heardText: result.heardText,
       );
     } on WalletEmptyException {
       clearThoughtSignatureCache();

@@ -4,6 +4,13 @@ import 'package:langchain/langchain.dart';
 /// generateContent request shape. Used when routing through the Cloudflare
 /// wallet Worker (which calls the Gemini REST API directly) instead of the
 /// langchain_google SDK.
+/// A voice clip sent to the model alongside her message.
+class ChatAudioPart {
+  final String base64Data;
+  final String mimeType;
+  const ChatAudioPart({required this.base64Data, required this.mimeType});
+}
+
 class GeminiRestSerializer {
   GeminiRestSerializer._();
 
@@ -22,15 +29,31 @@ class GeminiRestSerializer {
 
   /// Converts a list of LangChain [ChatMessage]s to Gemini REST `contents`.
   /// System messages are NOT included here — they go in `systemInstruction`.
-  static List<Map<String, dynamic>> serializeContents(List<ChatMessage> messages) {
+  ///
+  /// [audio], when given, rides on the first user message as inline audio.
+  static List<Map<String, dynamic>> serializeContents(
+    List<ChatMessage> messages, {
+    ChatAudioPart? audio,
+  }) {
     final contents = <Map<String, dynamic>>[];
+    var audioPending = audio;
     for (final msg in messages) {
       if (msg is SystemChatMessage) continue; // handled separately
       if (msg is HumanChatMessage) {
         contents.add({
           'role': 'user',
-          'parts': [{'text': msg.contentAsString}],
+          'parts': [
+            {'text': msg.contentAsString},
+            if (audioPending != null)
+              {
+                'inlineData': {
+                  'mimeType': audioPending.mimeType,
+                  'data': audioPending.base64Data,
+                },
+              },
+          ],
         });
+        audioPending = null;
       } else if (msg is AIChatMessage) {
         if (msg.toolCalls.isNotEmpty) {
           final raw = _rawToolTurns[msg.toolCalls.first.id];

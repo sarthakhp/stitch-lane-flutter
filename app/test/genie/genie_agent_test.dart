@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stitch_lane_app/domain/services/ai_action/proposed_action.dart';
+import 'package:stitch_lane_app/domain/services/ai_gateway/gemini_rest_serializer.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_agent.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_data.dart';
 
@@ -13,6 +14,41 @@ void main() {
 
   GenieRequest ask(String text, {bool canWrite = true}) =>
       GenieRequest(userMessage: text, canWrite: canWrite);
+
+  group('voice clip', () {
+    const clip = ChatAudioPart(base64Data: 'AAAA', mimeType: 'audio/wav');
+
+    test('goes with the first call only, and the model says what it heard',
+        () async {
+      final model = ScriptedModel([
+        Turn.tools([('get_outstanding', <String, dynamic>{})]),
+        const Turn.raw('{"response_text":"Priya owes 300","heard":"priya ka kitna baki"}'),
+      ]);
+      final r = await shop.agent(model).run(
+          const GenieRequest(userMessage: 'priya ka kitna', audio: clip));
+
+      expect(model.audioSeen, [true, false]);
+      expect(r.heardText, 'priya ka kitna baki');
+      expect(model.requests.first.firstUserText, contains('voice clip is attached'));
+    });
+
+    test('a clip the model rejects falls back to the live transcript', () async {
+      final model = ScriptedModel([Turn.answer('Nothing is due today.')],
+          rejectAudio: true);
+      final r = await shop.agent(model).run(
+          const GenieRequest(userMessage: 'what is due', audio: clip));
+
+      expect(r.responseText, 'Nothing is due today.');
+      expect(model.audioSeen, [false]);
+      expect(r.heardText, isNull);
+    });
+
+    test('no clip, no mention of one', () async {
+      final model = ScriptedModel([Turn.answer('ok')]);
+      await shop.agent(model).run(ask('hello'));
+      expect(model.requests.single.firstUserText, isNot(contains('voice clip')));
+    });
+  });
 
   group('claiming a change without making it', () {
     test('is told once to make the call, and the change is then staged', () async {

@@ -9,6 +9,7 @@ import '../ai_action/proposed_action.dart';
 import '../ai_chat_config.dart' show aiResponseSchema;
 import '../ai_chat_history.dart' show ToolCallRecord;
 import '../ai_chat_models.dart';
+import '../ai_gateway/gemini_rest_serializer.dart' show ChatAudioPart;
 import 'genie_data.dart';
 import 'genie_model.dart';
 import 'genie_prompt.dart';
@@ -26,6 +27,10 @@ class GenieRequest {
   final String? languageNames;
   final String? historyText;
 
+  /// Her voice clip, when she spoke. The live transcript in [userMessage] is
+  /// only a rough hint; the audio is the truth.
+  final ChatAudioPart? audio;
+
   const GenieRequest({
     required this.userMessage,
     this.canWrite = true,
@@ -33,6 +38,7 @@ class GenieRequest {
     this.focusCustomer,
     this.languageNames,
     this.historyText,
+    this.audio,
   });
 }
 
@@ -51,6 +57,10 @@ class GenieResult {
   /// True when the step or time limit cut the run short.
   final bool stoppedEarly;
 
+  /// What the model heard in her voice clip, if it said. Null when it
+  /// answered without a final reply (a staged-only turn) or heard no clip.
+  final String? heardText;
+
   const GenieResult({
     required this.responseText,
     required this.uiComponents,
@@ -61,6 +71,7 @@ class GenieResult {
     required this.modelCalls,
     required this.skillsLoaded,
     required this.stoppedEarly,
+    this.heardText,
   });
 }
 
@@ -118,7 +129,12 @@ class GenieAgent {
 
     final messages = <ChatMessage>[
       ChatMessage.system(systemPrompt()),
-      ChatMessage.humanText('$liveData\n\n[HER MESSAGE]\n${request.userMessage}'),
+      ChatMessage.humanText(request.audio == null
+          ? '$liveData\n\n[HER MESSAGE]\n${request.userMessage}'
+          : '$liveData\n\n[HER MESSAGE: a voice clip is attached. The text below '
+              'is only a rough live transcript and may have wrong or missing '
+              'words, especially names. Trust the audio. Put what she actually '
+              'said in "heard".]\n${request.userMessage}'),
     ];
     final runId = const Uuid().v4();
     final clockwatch = Stopwatch()..start();
@@ -130,18 +146,31 @@ class GenieAgent {
     var forceText = false;
     var fastFinished = false;
     var nudgedAboutClaim = false;
+    var audioInUse = request.audio != null;
     AIChatMessage reply;
 
     while (true) {
       final tools = registry.specsFor(skills.toolNames,
           canWrite: request.canWrite);
-      final r = await model.generate(
-        messages: messages,
-        tools: tools,
-        responseSchema: aiResponseSchema,
-        runId: runId,
-        forceTextOnly: forceText,
-      );
+      // The clip goes with the first call only; later calls carry the text.
+      final clip = calls == 0 && audioInUse ? request.audio : null;
+      final GenieModelReply r;
+      try {
+        r = await _generate(
+          messages: messages,
+          tools: tools,
+          runId: runId,
+          forceText: forceText,
+          clip: clip,
+        );
+      } catch (e) {
+        // A clip the model or network can't take must never block her
+        // request: fall back to the live transcript alone.
+        if (clip == null) rethrow;
+        AppLogger.warning('GENIE: voice clip rejected ($e); retrying with text only');
+        audioInUse = false;
+        continue;
+      }
       calls++;
       usage = usage + r.usage;
       reply = r.message;
@@ -221,6 +250,7 @@ class GenieAgent {
             text: GenieStagedReply.forActions(staged),
             components: <UiComponent>[],
             quickReplies: <String>[],
+            heard: null as String?,
           )
         : _parse(reply.contentAsString);
     var text = parsed.text.trim();
@@ -246,6 +276,7 @@ class GenieAgent {
       modelCalls: calls,
       skillsLoaded: skills.loadedIds,
       stoppedEarly: stoppedEarly,
+      heardText: parsed.heard,
     );
   }
 
@@ -306,6 +337,22 @@ class GenieAgent {
 
   static bool _claimsAChange(String reply) => _claimWords.hasMatch(reply);
 
+  Future<GenieModelReply> _generate({
+    required List<ChatMessage> messages,
+    required List<ToolSpec> tools,
+    required String runId,
+    required bool forceText,
+    required ChatAudioPart? clip,
+  }) =>
+      model.generate(
+        messages: messages,
+        tools: tools,
+        responseSchema: aiResponseSchema,
+        runId: runId,
+        forceTextOnly: forceText,
+        userAudio: clip,
+      );
+
   /// Adds [action] unless it duplicates a staged one; same-change order
   /// actions merge into a single card with the union of their orders.
   static void _addStaged(List<ProposedAction> staged, ProposedAction action) {
@@ -326,7 +373,7 @@ class GenieAgent {
     }.toList());
   }
 
-  static ({String text, List<UiComponent> components, List<String> quickReplies})
+  static ({String text, List<UiComponent> components, List<String> quickReplies, String? heard})
       _parse(String raw) {
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
@@ -339,9 +386,20 @@ class GenieAgent {
         for (final r in (json['quick_replies'] as List<dynamic>?) ?? const [])
           if (r is String && r.trim().isNotEmpty) r.trim(),
       ].take(3).toList();
-      return (text: text, components: components, quickReplies: replies);
+      final heard = (json['heard'] as String?)?.trim();
+      return (
+        text: text,
+        components: components,
+        quickReplies: replies,
+        heard: (heard == null || heard.isEmpty) ? null : heard,
+      );
     } catch (_) {
-      return (text: raw, components: <UiComponent>[], quickReplies: <String>[]);
+      return (
+        text: raw,
+        components: <UiComponent>[],
+        quickReplies: <String>[],
+        heard: null as String?,
+      );
     }
   }
 }

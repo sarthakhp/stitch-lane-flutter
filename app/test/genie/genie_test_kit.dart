@@ -10,6 +10,7 @@ import 'package:stitch_lane_app/backend/repositories/sqlite_customer_repository.
 import 'package:stitch_lane_app/backend/repositories/sqlite_measurement_repository.dart';
 import 'package:stitch_lane_app/backend/repositories/sqlite_order_repository.dart';
 import 'package:stitch_lane_app/domain/services/ai_chat_models.dart';
+import 'package:stitch_lane_app/domain/services/ai_gateway/gemini_rest_serializer.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_agent.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_data.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_model.dart';
@@ -54,10 +55,17 @@ class Turn {
 class ScriptedModel implements GenieModel {
   final List<Turn> turns;
   final requests = <RecordedRequest>[];
+
+  /// Per model call: whether a voice clip was attached.
+  final audioSeen = <bool>[];
   var _next = 0;
   var _callSeq = 0;
 
-  ScriptedModel(this.turns);
+  /// Throws on any call that carries a voice clip, like a model or network
+  /// that can't take audio.
+  final bool rejectAudio;
+
+  ScriptedModel(this.turns, {this.rejectAudio = false});
 
   @override
   Future<GenieModelReply> generate({
@@ -66,7 +74,12 @@ class ScriptedModel implements GenieModel {
     Map<String, dynamic>? responseSchema,
     required String runId,
     bool forceTextOnly = false,
+    ChatAudioPart? userAudio,
   }) async {
+    if (rejectAudio && userAudio != null) {
+      throw Exception('audio not accepted');
+    }
+    audioSeen.add(userAudio != null);
     requests.add(RecordedRequest(
       messages: List.of(messages),
       toolNames: tools.map((t) => t.name).toSet(),

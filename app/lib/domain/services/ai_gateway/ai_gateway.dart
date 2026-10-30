@@ -95,10 +95,12 @@ class AiGateway {
     bool forceTextOnly = false,
     String thinkingLevel = 'minimal',
     String callerTag = UsageCallerTags.chat,
+    ChatAudioPart? userAudio,
   }) async {
     checkEnabled();
 
-    final contents = GeminiRestSerializer.serializeContents(messages);
+    final contents =
+        GeminiRestSerializer.serializeContents(messages, audio: userAudio);
     final systemInstruction = GeminiRestSerializer.serializeSystemInstruction(messages);
     final serializedTools = forceTextOnly ? null : (tools.isNotEmpty ? GeminiRestSerializer.serializeTools(tools) : null);
     final generationConfig = responseSchema == null

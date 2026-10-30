@@ -108,11 +108,15 @@ class AiChatResponse {
   final List<ProposedAction> proposedActions;
   final List<String> quickReplies;
 
+  /// What the model heard in her voice clip, when it said.
+  final String? heardText;
+
   AiChatResponse({
     required this.text,
     required this.usage,
     this.uiComponents = const [],
     this.proposedActions = const [],
     this.quickReplies = const [],
+    this.heardText,
   });
 }
