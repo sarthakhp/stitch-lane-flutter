@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/markdown_helper.dart';
+import '../languages/languages.dart';
 import 'on_device_tts.dart';
 import 'sarvam_streaming_tts_provider.dart';
 import 'streaming_tts_provider.dart';
@@ -24,8 +25,10 @@ class TtsService {
   // Sarvam bills per character (about ₹0.30 for a 100-character reply), so the
   // phone's own free voice is used whenever it has the language installed.
   final _onDevice = OnDeviceTts();
-  final _onDeviceStatus = <String, OnDeviceVoiceStatus>{};
   bool _speakingOnDevice = false;
+
+  /// Plain-words reason for the last [TtsPlaybackState.error], for the UI.
+  String? lastError;
   String? _lastSpeaker;
   StreamSubscription<TtsAudioChunk>? _audioSubscription;
   StreamSubscription<StreamingTtsEventData>? _eventSubscription;
@@ -77,7 +80,6 @@ class TtsService {
     final plan = TtsVoicePlan.resolve(textHint, speaker);
     // Opening the paid connection is only useful if the paid voice will be used.
     if (!allowPaidVoice) return;
-    if (await _onDeviceStatusFor(plan.languageCode) == OnDeviceVoiceStatus.installed) return;
     await _warm.warm(plan);
     if (!_isActive) {
       try {
@@ -108,6 +110,10 @@ class TtsService {
       if (await _speakOnDevice(stripped, plan.languageCode)) return;
       if (!allowPaidVoice) {
         AppLogger.warning('TtsService: no on-device voice for ${plan.languageCode}; paid voice is off');
+        final name = LanguageRegistry.byCode(plan.languageCode)?.englishName ?? plan.languageCode;
+        lastError = 'This phone has no $name voice. To add one: Settings > '
+            'search "Text-to-speech" > tap the gear next to Google > '
+            'Install voice data > $name.';
         _isActive = false;
         _currentText = null;
         _emitState(TtsPlaybackState.error);
@@ -136,19 +142,16 @@ class TtsService {
       _provider!.sendFlush();
     } catch (e) {
       AppLogger.error('TtsService: failed to start', e);
+      lastError = "Couldn't play the voice. Please try again.";
       _emitState(TtsPlaybackState.error);
       await _cleanup();
     }
   }
 
-  Future<OnDeviceVoiceStatus> _onDeviceStatusFor(String languageCode) async =>
-      _onDeviceStatus[languageCode] ??= await _onDevice.status(languageCode);
-
-  /// Free path. Returns false (and speaks nothing) if the phone lacks the voice.
+  /// Free path. The engine's own answer decides: `isLanguageInstalled` is
+  /// unreliable for voices Google downloads on demand, so there is no
+  /// pre-check, only whether [OnDeviceTts.speak] is accepted.
   Future<bool> _speakOnDevice(String text, String languageCode) async {
-    if (await _onDeviceStatusFor(languageCode) != OnDeviceVoiceStatus.installed) {
-      return false;
-    }
     _onDevice.onDone = () {
       if (!_speakingOnDevice) return;
       _speakingOnDevice = false;
@@ -282,6 +285,7 @@ class TtsService {
         }
       case StreamingTtsEvent.error:
         AppLogger.error('TtsService: provider error: ${event.message}');
+        lastError = "Couldn't play the voice. Check your internet and try again.";
         _emitState(TtsPlaybackState.error);
         _cleanup();
       case StreamingTtsEvent.disconnected:

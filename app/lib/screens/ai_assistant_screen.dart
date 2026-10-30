@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -84,6 +85,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     super.initState();
     _loadSavedChat();
     _loadSuggestions();
+    _listenForTtsErrors();
     WidgetsBinding.instance.addPostFrameCallback((_) => _prewarmTts());
   }
 
@@ -92,6 +94,23 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     super.didUpdateWidget(oldWidget);
     // Tab just became visible: the warm socket may have idled out.
     if (widget.active && !oldWidget.active) _prewarmTts();
+  }
+
+  StreamSubscription<TtsPlaybackState>? _ttsErrorSub;
+
+  /// A voice that fails must say why, not stay silent.
+  void _listenForTtsErrors() {
+    _ttsErrorSub = _ttsService.stateChanges.listen((state) {
+      if (state != TtsPlaybackState.error || !mounted) return;
+      final message = _ttsService.lastError;
+      if (message == null) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 8),
+        ));
+    });
   }
 
   void _prewarmTts() {
@@ -124,6 +143,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
 
   @override
   void dispose() {
+    _ttsErrorSub?.cancel();
     _ttsService.dispose();
     _chatService.dispose();
     _inputController.dispose();

@@ -291,9 +291,11 @@ class _StreamingVoiceInputState extends State<StreamingVoiceInput> {
 
     return [
       if (isActive) ...[
-        AudioWaveform(
-          levels: _controller.amplitudeLevels,
-          isPaused: state != VoiceInputState.listening,
+        RepaintBoundary(
+          child: AudioWaveform(
+            levels: _controller.amplitudeLevels,
+            isPaused: state != VoiceInputState.listening,
+          ),
         ),
         const SizedBox(height: AppConfig.spacing12),
       ],

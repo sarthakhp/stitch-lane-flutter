@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../connectivity_guard.dart';
+import '../../domain/services/connectivity/connectivity_service.dart';
 import '../wallet_guard.dart';
 import 'streaming_voice_input.dart';
 
@@ -20,8 +20,20 @@ class StreamingVoiceBottomSheet {
     // learns they're offline BEFORE recording a whole message rather than
     // after tapping Done.
     if (!WalletGuard.ensureFunds(context)) return null;
-    final online = await ConnectivityGuard.ensureOnline(context);
-    if (!online || !context.mounted) return null;
+
+    // The sheet opens at once and the network probe runs alongside it, so the
+    // tap never waits on a DNS lookup. If we turn out to be offline the sheet
+    // closes itself and says why.
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    var sheetOpen = true;
+    ConnectivityService.instance.hasInternet().then((online) {
+      if (online || !sheetOpen) return;
+      navigator.pop();
+      messenger.showSnackBar(
+        const SnackBar(content: Text(ConnectivityService.offlineMessage)),
+      );
+    });
 
     return showModalBottomSheet<VoiceInputResult?>(
       context: context,
@@ -39,6 +51,6 @@ class StreamingVoiceBottomSheet {
         onDone: (result) => Navigator.of(sheetContext).pop(result),
         onCancel: () => Navigator.of(sheetContext).pop(null),
       ),
-    );
+    ).whenComplete(() => sheetOpen = false);
   }
 }
