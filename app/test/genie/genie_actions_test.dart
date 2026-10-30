@@ -24,6 +24,8 @@ void main() {
     final model = ScriptedModel([
       Turn.tools([(tool, args)]),
       Turn.answer('ok'),
+      // A failed staging call earns the model one more try.
+      Turn.answer('ok'),
     ]);
     final result = await shop.agent(model).run(GenieRequest(userMessage: message));
     return (result: result, toolReply: result.toolCalls.single.response);

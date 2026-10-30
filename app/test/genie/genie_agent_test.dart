@@ -65,6 +65,44 @@ void main() {
       expect(r.modelCalls, 2);
     });
 
+    test('claiming it in Gujarati is caught too', () async {
+      final model = ScriptedModel([
+        Turn.answer('આની ડ્યુ ડેટ આજની કરવા માટે કન્ફર્મ કરો.'),
+        Turn.tools([
+          ('propose_set_due_date', {'orderIds': ['o-meena-suit'], 'dueDate': '2026-10-28'}),
+        ]),
+        Turn.answer('ok'),
+      ]);
+      final r = await shop.agent(model).run(ask('meena suit due date today'));
+      expect(r.proposedActions, hasLength(1));
+    });
+
+    test('a failed staging call is reported to the model, which can retry',
+        () async {
+      final model = ScriptedModel([
+        Turn.tools([('propose_set_price', {'orderIds': ['nope'], 'value': 2000})]),
+        Turn.answer('Done, tap Confirm.'),
+        Turn.tools([('propose_set_price', {'orderIds': ['o-meena-suit'], 'value': 2000})]),
+        Turn.answer('ok'),
+      ]);
+      final r = await shop.agent(model).run(ask('meena suit 2000'));
+      expect(r.proposedActions, hasLength(1));
+      final nudge = model.requests[2].messages.last.contentAsString;
+      expect(nudge, contains('Your staging call failed'));
+    });
+
+    test('if it still cannot, she is told nothing changed, not shown a false "confirm"',
+        () async {
+      final model = ScriptedModel([
+        Turn.tools([('propose_set_price', {'orderIds': ['nope'], 'value': 2000})]),
+        Turn.answer('Done, tap Confirm.'),
+        Turn.answer('Done, tap Confirm.'),
+      ]);
+      final r = await shop.agent(model).run(ask('meena suit 2000'));
+      expect(r.proposedActions, isEmpty);
+      expect(r.responseText, contains('nothing was changed'));
+    });
+
     test('a plain answer is not questioned', () async {
       final model = ScriptedModel([Turn.answer('Nothing is due today.')]);
       final r = await shop.agent(model).run(ask('what is due'));
@@ -346,6 +384,7 @@ void main() {
           ('propose_set_status', {'orderIds': ['made-up'], 'status': 'done'})
         ]),
         Turn.answer('Sorry.'),
+        Turn.answer("Sorry, I couldn't find that order."),
       ]);
       final r = await shop.agent(model).run(ask('mark done'));
 
@@ -393,6 +432,7 @@ void main() {
           ('propose_record_payment', {'orderIds': ['o-priya-blouse'], 'amount': -5})
         ]),
         Turn.answer('ok'),
+        Turn.answer('That amount is not valid.'),
       ]);
       final r = await shop.agent(model).run(ask('priya paid'));
       expect(r.proposedActions, isEmpty);

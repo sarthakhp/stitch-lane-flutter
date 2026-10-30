@@ -146,6 +146,7 @@ class GenieAgent {
     var forceText = false;
     var fastFinished = false;
     var nudgedAboutClaim = false;
+    String? lastStageError;
     var audioInUse = request.audio != null;
     AIChatMessage reply;
 
@@ -182,9 +183,9 @@ class GenieAgent {
             !forceText &&
             request.canWrite &&
             staged.isEmpty &&
-            _claimsAChange(reply.contentAsString)) {
+            (lastStageError != null || _claimsAChange(reply.contentAsString))) {
           nudgedAboutClaim = true;
-          messages.add(ChatMessage.humanText(_claimNudge));
+          messages.add(ChatMessage.humanText(_claimNudge(lastStageError)));
           continue;
         }
         break;
@@ -209,7 +210,12 @@ class GenieAgent {
               'Skill "${out.unlockSkill}" is not available on this device.');
         }
         final staging = out.staged;
-        if (staging != null) _addStaged(staged, staging);
+        if (staging != null) {
+          _addStaged(staged, staging);
+          lastStageError = null;
+        } else if (out.isError && registry[call.name]?.kind == GenieToolKind.stage) {
+          lastStageError = out.content;
+        }
 
         final signature = _signature(call);
         seenCalls[signature] = (seenCalls[signature] ?? 0) + 1;
@@ -254,6 +260,16 @@ class GenieAgent {
           )
         : _parse(reply.contentAsString);
     var text = parsed.text.trim();
+    // Even after being told, the model may still claim a change it never
+    // staged. She must not be left believing it, so say so plainly.
+    if (request.canWrite &&
+        staged.isEmpty &&
+        !fastFinished &&
+        _claimsAChange(text)) {
+      AppLogger.warning('GENIE: reply claims a change but nothing is staged '
+          '(last staging error: ${lastStageError ?? 'none'})');
+      text = _nothingChangedNotice;
+    }
     if (text.isEmpty) {
       text = staged.isNotEmpty
           ? 'Ready. Tap Confirm to apply.'
@@ -325,14 +341,22 @@ class GenieAgent {
     }
   }
 
-  static const _claimNudge =
-      'You said a change was made, but you called no tool, so nothing was '
-      'staged. If she asked for a change, call the matching propose_ tool now. '
-      'If you cannot do it, say plainly that nothing was changed and why.';
+  static const _nothingChangedNotice =
+      "I couldn't set that up, so nothing was changed. Please say it again, "
+      'a little more fully (for example the customer and what to change).';
+
+  static String _claimNudge(String? stagingError) => stagingError == null
+      ? 'You said a change was made, but you called no tool, so nothing was '
+          'staged. If she asked for a change, call the matching propose_ tool '
+          'now. If you cannot do it, say plainly that nothing was changed and why.'
+      : 'Your staging call failed, so nothing was staged: $stagingError\n'
+          'If that was a mistake in your arguments, fix them and call the tool '
+          'again now. If it cannot be done, say plainly that nothing was changed '
+          'and why. Never say a change is ready when it is not.';
 
   static final _claimWords = RegExp(
       r'\b(staged|drafted|proposed|set up|marked|recorded|created|updated|added|saved)\b'
-      r'|tap confirm|taiyar|तैयार|તૈયાર',
+      r'|confirm|taiyar|तैयार|तैयार|પુષ્ટિ|कन्फर्म|पुष्टि|કન્ફર્મ|તૈયાર',
       caseSensitive: false);
 
   static bool _claimsAChange(String reply) => _claimWords.hasMatch(reply);
