@@ -80,7 +80,7 @@ void main() {
       'auto_backup_time': '02:15',
       'last_backup_time': '2026-10-27T03:00:00.000',
       'last_backup_status': 'success',
-      'ai_chat_model': 'gemini-3.1-flash-lite',
+      'ai_chat_model': 'gemini-2.5-flash',
       'tts_speaker': 'shubh',
     });
     await db.close();
@@ -124,7 +124,7 @@ void main() {
     expect(s.autoBackupEnabled, isTrue);
     expect(s.autoBackupTime, '02:15');
     expect(s.lastBackupStatus, 'success');
-    expect(s.aiChatModel, 'gemini-3.1-flash-lite');
+    expect(s.aiChatModel, 'gemini-2.5-flash');
 
     expect(s.ttsEnabled, isTrue);
     expect(s.ttsAutoPlay, isFalse, reason: 'spoken replies cost money: opt in');

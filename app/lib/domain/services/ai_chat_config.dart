@@ -1,6 +1,6 @@
-const String defaultAiChatModel = 'gemini-3.1-flash-lite';
+const String defaultAiChatModel = 'gemini-3.5-flash-lite';
 const String defaultAiFormattingModel = 'gemini-2.5-flash-lite';
-const String defaultSttModel = 'gemini:gemini-3.1-flash-lite';
+const String defaultSttModel = 'gemini:gemini-3.5-flash-lite';
 
 /// The chat's system prompt and tools now live in `genie/` (GeniePrompt,
 /// GenieSkills); this is only the shape of the model's JSON reply.

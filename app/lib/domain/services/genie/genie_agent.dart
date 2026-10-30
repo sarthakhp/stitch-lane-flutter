@@ -129,6 +129,7 @@ class GenieAgent {
     var calls = 0;
     var forceText = false;
     var fastFinished = false;
+    var nudgedAboutClaim = false;
     AIChatMessage reply;
 
     while (true) {
@@ -145,7 +146,20 @@ class GenieAgent {
       usage = usage + r.usage;
       reply = r.message;
       messages.add(reply);
-      if (reply.toolCalls.isEmpty) break;
+      if (reply.toolCalls.isEmpty) {
+        // Smaller models sometimes say "I've staged it" without calling the
+        // tool, which would leave her believing something was done. Ask once.
+        if (!nudgedAboutClaim &&
+            !forceText &&
+            request.canWrite &&
+            staged.isEmpty &&
+            _claimsAChange(reply.contentAsString)) {
+          nudgedAboutClaim = true;
+          messages.add(ChatMessage.humanText(_claimNudge));
+          continue;
+        }
+        break;
+      }
       if (forceText) break; // asked for text only but it still wants tools
 
       final outcomes = await Future.wait([
@@ -279,6 +293,18 @@ class GenieAgent {
       return GenieToolResult.error('${call.name} failed: $e');
     }
   }
+
+  static const _claimNudge =
+      'You said a change was made, but you called no tool, so nothing was '
+      'staged. If she asked for a change, call the matching propose_ tool now. '
+      'If you cannot do it, say plainly that nothing was changed and why.';
+
+  static final _claimWords = RegExp(
+      r'\b(staged|drafted|proposed|set up|marked|recorded|created|updated|added|saved)\b'
+      r'|tap confirm|taiyar|तैयार|તૈયાર',
+      caseSensitive: false);
+
+  static bool _claimsAChange(String reply) => _claimWords.hasMatch(reply);
 
   /// Adds [action] unless it duplicates a staged one; same-change order
   /// actions merge into a single card with the union of their orders.

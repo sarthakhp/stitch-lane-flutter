@@ -144,13 +144,13 @@ void main() {
     final s = (await kit.settings.getSettings()).copyWith(
       autoBackupEnabled: true,
       autoBackupTime: '01:30',
-      aiChatModel: 'gemini-3.1-flash-lite',
+      aiChatModel: 'gemini-2.5-flash',
       ttsAutoPlay: true,
     );
     await kit.settings.saveSettings(s);
 
     final back = await kit.settings.getSettings();
     expect([back.autoBackupEnabled, back.autoBackupTime, back.aiChatModel, back.ttsAutoPlay],
-        [true, '01:30', 'gemini-3.1-flash-lite', true]);
+        [true, '01:30', 'gemini-2.5-flash', true]);
   });
 }

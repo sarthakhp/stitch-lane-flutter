@@ -23,7 +23,7 @@ class DirectGeminiModel implements GenieModel {
 
   DirectGeminiModel({
     required this.apiKey,
-    this.modelName = 'gemini-3.1-flash-lite',
+    this.modelName = 'gemini-3.5-flash-lite',
     this.thinkingLevel = 'minimal',
   });
 

@@ -7,7 +7,7 @@ import '../../utils/app_logger.dart';
 /// Remote control of which model the assistant uses and how hard it thinks,
 /// without shipping a new build. Backed by `app_config/ai_config`:
 ///
-///   { chatModel?: "gemini-3.1-flash-lite", thinkingLevel?: "minimal" }
+///   { chatModel?: "gemini-3.5-flash-lite", thinkingLevel?: "minimal" }
 ///
 /// `thinkingLevel` is minimal | low | medium | high (more thinking is slower
 /// and costs more). Anything unset or invalid falls back to the built-in

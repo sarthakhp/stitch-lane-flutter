@@ -27,7 +27,7 @@ void main() {
 
   group('thinking settings per model family', () {
     test('gemini 3 takes the level by name', () {
-      expect(GeminiRestSerializer.thinkingConfig('gemini-3.1-flash-lite', 'low'),
+      expect(GeminiRestSerializer.thinkingConfig('gemini-3.5-flash-lite', 'low'),
           {'thinkingLevel': 'low'});
       expect(GeminiRestSerializer.thinkingConfig('gemini-3.8-flash', 'minimal'),
           {'thinkingLevel': 'minimal'});
@@ -43,7 +43,7 @@ void main() {
     test('the generation config carries it', () {
       final cfg = GeminiRestSerializer.jsonGenerationConfig(
         responseSchema: const {'type': 'object'},
-        modelName: 'gemini-3.1-flash-lite',
+        modelName: 'gemini-3.5-flash-lite',
         thinkingLevel: 'high',
       );
       expect(cfg['thinkingConfig'], {'thinkingLevel': 'high'});

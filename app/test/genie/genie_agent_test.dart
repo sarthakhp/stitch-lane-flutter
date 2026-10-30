@@ -14,6 +14,28 @@ void main() {
   GenieRequest ask(String text, {bool canWrite = true}) =>
       GenieRequest(userMessage: text, canWrite: canWrite);
 
+  group('claiming a change without making it', () {
+    test('is told once to make the call, and the change is then staged', () async {
+      final model = ScriptedModel([
+        Turn.answer("I've staged the price for Meena's suit."),
+        Turn.tools([
+          ('propose_set_price', {'orderIds': ['o-meena-suit'], 'value': 2500}),
+        ]),
+        Turn.answer('ok'),
+      ]);
+      final r = await shop.agent(model).run(ask('meena suit 2500'));
+
+      expect(r.proposedActions.single.kind, ProposedActionKind.setPrice);
+      expect(r.modelCalls, 2);
+    });
+
+    test('a plain answer is not questioned', () async {
+      final model = ScriptedModel([Turn.answer('Nothing is due today.')]);
+      final r = await shop.agent(model).run(ask('what is due'));
+      expect(r.modelCalls, 1);
+    });
+  });
+
   group('answering', () {
     test('a simple question needs one model call and no tools', () async {
       final model = ScriptedModel([Turn.answer('1 order is due today.')]);

@@ -14,12 +14,12 @@ import 'genie_eval_cases.dart';
 /// tool calls and staged actions with code. Skipped unless a key is set:
 ///
 ///   GEMINI_API_KEY=... flutter test test/genie/live --tags live
-///   EVAL_MODEL=gemini-3.1-flash-lite EVAL_THINKING=minimal EVAL_RUNS=3 ...
+///   EVAL_MODEL=gemini-3.5-flash-lite EVAL_THINKING=minimal EVAL_RUNS=3 ...
 ///
 /// Costs a fraction of a rupee per case. Not part of normal CI.
 void main() {
   final key = Platform.environment['GEMINI_API_KEY'];
-  final modelName = Platform.environment['EVAL_MODEL'] ?? 'gemini-3.1-flash-lite';
+  final modelName = Platform.environment['EVAL_MODEL'] ?? 'gemini-3.5-flash-lite';
   final thinking = Platform.environment['EVAL_THINKING'] ?? 'minimal';
   final runs = int.tryParse(Platform.environment['EVAL_RUNS'] ?? '') ?? 2;
   final only = Platform.environment['EVAL_ONLY'];

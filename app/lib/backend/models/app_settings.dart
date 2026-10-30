@@ -54,9 +54,17 @@ class AppSettings {
   String get autoBackupTime => autoBackupTimeRaw ?? '03:00';
   // On by default so we always have logs to debug from; users can turn it off.
   bool get debugLogsEnabled => debugLogsEnabledRaw ?? true;
-  String get aiChatModel => aiChatModelRaw ?? 'gemini-3.5-flash-lite';
+  // 3.1 was the old default and is no longer offered, so a stored 3.1 follows
+  // the current default instead of pinning the app to it.
+  String get aiChatModel =>
+      aiChatModelRaw == null || aiChatModelRaw == 'gemini-3.1-flash-lite'
+          ? 'gemini-3.5-flash-lite'
+          : aiChatModelRaw!;
   String get aiFormattingModel => aiFormattingModelRaw ?? 'gemini-2.5-flash-lite';
-  String get sttModel => sttModelRaw ?? 'gemini:gemini-3.5-flash-lite';
+  String get sttModel =>
+      sttModelRaw == null || sttModelRaw == 'gemini:gemini-3.1-flash-lite'
+          ? 'gemini:gemini-3.5-flash-lite'
+          : sttModelRaw!;
   bool get ttsEnabled => ttsEnabledRaw ?? true;
   bool get ttsAutoPlay => ttsAutoPlayRaw ?? false;
   List<String> get enabledLanguages => enabledLanguagesRaw ?? LanguageRegistry.defaultEnabledCodes;

@@ -8,7 +8,7 @@ Goal: the agent should save Mummy time in the shop, not add work. One tap (or ze
 |---|---|---|
 | Two agents | AI Assistant (`ai_executor.dart`, 7 query tools + 4 "propose" tools) and Order Creator (`order_creator_agent.dart`, 6 tools) | She has to pick the right screen first. The assistant can't create an order; the order creator can't answer "how much does Sharma ji owe". |
 | Write power | Assistant can only propose status, payment, price, due date | Anything else means leaving the chat and tapping through forms. |
-| Model | `gemini-3.1-flash-lite` for chat, minimal thinking, max 6 tool steps (12 in order creator) | Fine for one lookup, weak on "make an order for Priya, 2 blouses, same measurements as last time, ₹800, due Friday". |
+| Model | `gemini-3.5-flash-lite` for chat, minimal thinking, max 6 tool steps (12 in order creator) | Fine for one lookup, weak on "make an order for Priya, 2 blouses, same measurements as last time, ₹800, due Friday". |
 | Voice | Record → transcribe (one LLM call) → chat (more LLM calls) | Two or more network hops before anything happens. ~3s just to open the live mic. |
 | Replies | Whole reply arrives at the end | Nothing on screen for 3-4s, feels stuck. |
 | Context | Agent starts blank each turn and has to search | Doesn't know which customer screen she is on, who she talked about a minute ago, or what's due today. |
@@ -121,7 +121,7 @@ Eval set (Strategy F) starts in phase 1 and grows with each phase.
 | Wallet ₹50/month, per-user override, admin script | Done, deployed |
 | Unified agent (skills, tools, live context, entity pre-resolution, fast finish) | Done, in the chat |
 | New actions: create orders (+customer, +measurements), add measurement, add customer, add note, WhatsApp draft | Done, confirm cards |
-| Model choice | One model: `gemini-3.1-flash-lite`, minimal thinking; switchable remotely |
+| Model choice | One model: `gemini-3.5-flash-lite`, minimal thinking; switchable remotely |
 | Tests | Scripted-model integration tests on real SQLite + live code-graded evals |
 | Voice cleanup | High-pass + near-talker gate + gain in the live mic; platform noise suppression and echo cancel on |
 | Hold-to-talk | Hold the mic, release to send |
