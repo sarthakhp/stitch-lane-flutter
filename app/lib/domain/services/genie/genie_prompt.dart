@@ -23,6 +23,9 @@ class GenieContext {
   /// Languages the user mixes, e.g. "Gujarati and English".
   final String? languageNames;
 
+  /// The customer the previous exchange was about, if any.
+  final GenieCustomer? justDiscussed;
+
   /// Customers this message probably refers to, with their open orders.
   final List<GenieCandidate> candidates;
 
@@ -34,6 +37,7 @@ class GenieContext {
     this.shop = GenieShopSnapshot.empty,
     this.screen,
     this.focusCustomer,
+    this.justDiscussed,
     this.languageNames,
     this.candidates = const [],
     this.historyText,
@@ -99,6 +103,12 @@ class GeniePrompt {
       b.writeln('Open on screen: customer "${focus.name}" (id ${focus.id}). '
           '"Her", "him", "this customer" mean this person unless she names '
           'someone else.');
+    }
+    final prev = ctx.justDiscussed;
+    if (prev != null) {
+      b.writeln('She was just talking about customer "${prev.name}" '
+          '(id ${prev.id}). "The order", "her", "him", "this one" mean this '
+          'customer unless she names someone else.');
     }
     if (ctx.shop.recentCustomers.isNotEmpty) {
       b.writeln('Recent customers: ${ctx.shop.recentCustomers.map((c) => '${c.name} (id ${c.id})').join('; ')}.');

@@ -82,3 +82,6 @@ ios/Podfile.lock
 .env
 .env.local
 .env.*.local
+
+# Live eval reports (each run saves one; the baseline is test/genie/live/baseline.json)
+test/genie/live/results/

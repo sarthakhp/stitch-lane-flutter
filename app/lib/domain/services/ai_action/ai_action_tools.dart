@@ -25,8 +25,10 @@ const Map<String, dynamic> _orderIdsSchema = {
   'type': 'array',
   'items': {'type': 'string'},
   'description':
-      'Order id(s) the change may apply to. Pass exactly one when certain; '
-      'pass every plausible match when unsure so the user can pick.',
+      'Order id(s) the change may apply to. Pass exactly one when certain. '
+      'When unsure which of HER ORDERS (the customer she named or was just '
+      'discussing) she means, pass those orders so she can pick. Never pass '
+      'orders of other customers just because they share a status.',
 };
 
 /// Write tools exposed to the chat model. These NEVER mutate data — each one

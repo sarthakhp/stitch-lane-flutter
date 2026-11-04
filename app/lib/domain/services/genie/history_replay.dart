@@ -31,6 +31,25 @@ class HistoryReplay {
       ? result
       : '${result.substring(0, maxStoredResult)}…(cut for history)';
 
+  /// The customer the latest exchange dealt with, from what the agent looked
+  /// up or proposed, so a follow-up like "mark the order done" has a subject.
+  static String? lastDiscussedCustomerId(List<ChatExchange> exchanges) {
+    if (exchanges.isEmpty) return null;
+    final e = exchanges.last;
+    for (final c in e.toolCalls.reversed) {
+      final id = c.arguments['customerId'];
+      if (id is String && id.isNotEmpty) return id;
+    }
+    for (final a in e.proposedActions.reversed) {
+      final id = a.params['customerId'];
+      if (id is String && id.isNotEmpty) return id;
+    }
+    for (final u in e.uiComponents.reversed) {
+      if (u.type == 'customer') return u.id;
+    }
+    return null;
+  }
+
   static List<ChatMessage> build(List<ChatExchange> exchanges) {
     if (exchanges.isEmpty) return const [];
 

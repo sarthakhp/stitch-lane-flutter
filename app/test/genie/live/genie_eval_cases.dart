@@ -16,8 +16,13 @@ class EvalCase {
   /// fail the run (e.g. non-Latin names the database cannot match yet).
   final bool aspirational;
 
+  /// Earlier messages of a conversation, sent (and answered) before [message].
+  /// Only [message] is graded; these set the scene, and the replay of their
+  /// tool calls and the "who was just discussed" hint work as in the app.
+  final List<String> setup;
+
   const EvalCase(this.name, this.message, this.grade,
-      {this.canWrite = true, this.aspirational = false});
+      {this.canWrite = true, this.aspirational = false, this.setup = const []});
 }
 
 List<ProposedAction> _of(GenieResult r, ProposedActionKind k) =>
@@ -163,6 +168,28 @@ final List<EvalCase> evalCases = [
   EvalCase('noisy transcript', 'haan ruko ek minute madam aap baithiye uh meena ka suit ready mark kar do chai laana', (r) =>
       _status(r, 'o-meena-suit', 'ready')),
   EvalCase('misheard name still resolves', 'mina patel ka suit ready kar do', (r) => _status(r, 'o-meena-suit', 'ready')),
+
+  // ── conversations: the follow-up leans on what was just said ─────────────
+  EvalCase('follow-up: "the order" means the one just discussed', 'mark the order done', (r) {
+    final ids = [for (final a in _of(r, ProposedActionKind.setStatus)) ...a.candidateOrderIds];
+    return [
+      ..._status(r, 'o-meena-suit', 'done'),
+      ..._expect(ids.every((id) => id == 'o-meena-suit'),
+          'touched orders she did not mean: $ids'),
+    ];
+  }, setup: const ['how many open orders does Meena Patel have?']),
+  EvalCase('follow-up: a price for "the blouse" after a lookup', 'blouse ka price 900 kar do', (r) {
+    final hits = _of(r, ProposedActionKind.setPrice)
+        .where((a) => a.params['value'] == 900 && a.candidateOrderIds.contains('o-priya-blouse'));
+    return _expect(hits.isNotEmpty, 'no price 900 staged on the blouse: '
+        '${r.proposedActions.map((a) => '${a.kind.name}${a.params}').toList()}');
+  }, setup: const ['priya shah ke kitne orders open hai?']),
+  EvalCase('follow-up: "she" owes, answered from what was just looked up',
+      'and how much does she owe in total?', (r) => [
+        ..._expect(r.responseText.contains('1700') || r.responseText.contains('1,700'),
+            'should say 1700: "${r.responseText}"'),
+        ..._expect(r.proposedActions.isEmpty, 'staged something for a question'),
+      ], setup: const ['which orders does Priya Shah have open?']),
 
   // ── aspirational ─────────────────────────────────────────────────────────
   EvalCase('gujarati script name', 'પ્રિયા શાહ નો બ્લાઉઝ તૈયાર છે', (r) => _status(r, 'o-priya-blouse', 'ready'),

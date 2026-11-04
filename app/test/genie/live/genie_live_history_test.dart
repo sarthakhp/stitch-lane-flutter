@@ -54,4 +54,36 @@ void main() {
     expect(exchanges.every((e) => e.assistantText.trim().isNotEmpty), isTrue);
     expect(third.responseText.toLowerCase(), isNot(contains('database error')));
   }, skip: key == null ? 'GEMINI_API_KEY not set' : false);
+
+  test('"mark the order done" after talking about one customer means that order', () async {
+    final model = DirectGeminiModel(apiKey: key!, modelName: 'gemini-3.5-flash-lite');
+    final exchanges = <ChatExchange>[];
+
+    Future<GenieResult> say(String text, {String? discussed}) async {
+      final r = await shop.agent(model).run(GenieRequest(
+            userMessage: text,
+            priorMessages: HistoryReplay.build(exchanges),
+            justDiscussedCustomerId: discussed,
+          ));
+      exchanges.add(ChatExchange(
+        userText: text,
+        assistantText: r.responseText,
+        toolCalls: r.toolCalls,
+        proposedActions: r.proposedActions,
+      ));
+      return r;
+    }
+
+    await say('how many open orders does Meena Patel have?');
+    final r = await say('mark the order done', discussed: TestShop.meena);
+
+    final ids = [for (final a in r.proposedActions) ...a.candidateOrderIds];
+    // ignore: avoid_print
+    print('  staged for: $ids  reply="${r.responseText}"');
+    for (final t in r.toolCalls) {
+      // ignore: avoid_print
+      print('  TOOL ${t.name} ${t.arguments} -> ${t.response.length > 200 ? t.response.substring(0, 200) : t.response}');
+    }
+    expect(ids, ['o-meena-suit'], reason: 'only the order she was talking about');
+  }, skip: key == null ? 'GEMINI_API_KEY not set' : false);
 }

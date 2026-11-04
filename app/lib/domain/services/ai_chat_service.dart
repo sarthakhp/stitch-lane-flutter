@@ -130,6 +130,7 @@ class AiChatService {
         languageNames: languageNames,
         priorMessages: HistoryReplay.build(_exchanges),
         carriedSkills: _skills,
+        justDiscussedCustomerId: HistoryReplay.lastDiscussedCustomerId(_exchanges),
         audio: clip,
         onPartialAnswer: onPartialAnswer,
         onStep: onStep,

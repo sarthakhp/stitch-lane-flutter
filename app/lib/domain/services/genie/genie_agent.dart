@@ -45,6 +45,10 @@ class GenieRequest {
   /// prompt and tool list stay the same from message to message.
   final Set<String> carriedSkills;
 
+  /// The customer the last exchange was about, so "the order", "her" and
+  /// "this one" in a follow-up mean them even when no name is repeated.
+  final String? justDiscussedCustomerId;
+
   /// Told as each tool call starts and finishes, for showing the steps.
   final void Function(GenieStep step)? onStep;
 
@@ -59,6 +63,7 @@ class GenieRequest {
     this.onPartialAnswer,
     this.priorMessages = const [],
     this.carriedSkills = const {},
+    this.justDiscussedCustomerId,
     this.onStep,
   });
 }
@@ -145,6 +150,9 @@ class GenieAgent {
       shop: shop,
       screen: request.screen,
       focusCustomer: request.focusCustomer,
+      justDiscussed: request.focusCustomer == null
+          ? await _justDiscussed(request.justDiscussedCustomerId)
+          : null,
       candidates: candidates,
       // Real earlier turns replace the text recap; the recap stays only as a
       // fallback for callers that still pass one.
@@ -209,7 +217,8 @@ class GenieAgent {
             !forceText &&
             request.canWrite &&
             staged.isEmpty &&
-            (lastStageError != null || _claimsAChange(reply.contentAsString))) {
+            (lastStageError != null ||
+                _claimsAChange(_parse(reply.contentAsString), stagingRefused: false))) {
           nudgedAboutClaim = true;
           messages.add(ChatMessage.humanText(_claimNudge(lastStageError)));
           continue;
@@ -311,9 +320,9 @@ class GenieAgent {
     if (request.canWrite &&
         staged.isEmpty &&
         !fastFinished &&
-        _claimsAChange(text)) {
+        _claimsAChange(parsed, stagingRefused: lastStageError != null)) {
       AppLogger.warning('GENIE: reply claims a change but nothing is staged '
-          '(last staging error: ${lastStageError ?? 'none'})');
+          '(last staging error: ${lastStageError ?? 'none'}); reply was: ${text.length > 200 ? text.substring(0, 200) : text}');
       text = _nothingChangedNotice;
     }
     if (text.isEmpty) {
@@ -342,9 +351,19 @@ class GenieAgent {
     );
   }
 
+  Future<GenieCustomer?> _justDiscussed(String? id) async {
+    if (id == null) return null;
+    try {
+      return await data.customerById(id);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<GenieCandidate>> _candidates(GenieRequest r) async {
     try {
-      return await data.candidates(r.userMessage, alsoId: r.focusCustomer?.id);
+      return await data.candidates(r.userMessage,
+          alsoId: r.focusCustomer?.id ?? r.justDiscussedCustomerId);
     } catch (e) {
       AppLogger.warning('GENIE: candidate lookup failed: $e');
       return const [];
@@ -392,20 +411,44 @@ class GenieAgent {
       'a little more fully (for example the customer and what to change).';
 
   static String _claimNudge(String? stagingError) => stagingError == null
-      ? 'You said a change was made, but you called no tool, so nothing was '
-          'staged. If she asked for a change, call the matching propose_ tool '
-          'now. If you cannot do it, say plainly that nothing was changed and why.'
+      ? 'STOP. Your last reply said a change was staged or ready, but you did '
+          'not call any tool, so NOTHING was staged and she would be misled. '
+          'Do not write another sentence about it. Call the propose_ tool that '
+          'makes the change (for example propose_set_status, propose_set_price, '
+          'propose_set_due_date, propose_record_payment) now, as a function '
+          'call. Only if the change truly cannot be made, say plainly that '
+          'nothing was changed and why.'
       : 'Your staging call failed, so nothing was staged: $stagingError\n'
           'If that was a mistake in your arguments, fix them and call the tool '
-          'again now. If it cannot be done, say plainly that nothing was changed '
-          'and why. Never say a change is ready when it is not.';
+          'again now, as a function call. If it cannot be done, say plainly that '
+          'nothing was changed and why. Never say a change is ready when it is not.';
 
-  static final _claimWords = RegExp(
-      r'\b(staged|drafted|proposed|set up|marked|recorded|created|updated|added|saved)\b'
-      r'|confirm|taiyar|तैयार|तैयार|પુષ્ટિ|कन्फर्म|पुष्टि|કન્ફર્મ|તૈયાર',
+  /// "Tap Confirm" and its Hindi/Gujarati forms: the reply says a card is
+  /// waiting for her.
+  static final _strongClaim = RegExp(
+      r'tap confirm|confirm to apply|तैयार|તૈયાર'
+      r'|कन्फर्म (करें|कीजिए|करो)|पुष्टि करें|કન્ફર્મ કરો|પુષ્ટિ કરો',
       caseSensitive: false);
 
-  static bool _claimsAChange(String reply) => _claimWords.hasMatch(reply);
+  /// Past-tense verbs that also appear in honest refusals ("nothing can be
+  /// drafted"), so they only count when no staging call was refused.
+  static final _weakClaim = RegExp(
+      r'\b(staged|drafted|proposed|set up|marked|recorded|created|updated|added|saved)\b',
+      caseSensitive: false);
+
+  /// A reply that says a change is made or ready. A question, or one offering
+  /// tappable choices, is the model asking her something. When a staging call
+  /// was refused, the reply is most likely the explanation, so only an
+  /// unmistakable "tap Confirm" counts.
+  static bool _claimsAChange(
+    ({String text, List<UiComponent> components, List<String> quickReplies, String? heard}) p, {
+    required bool stagingRefused,
+  }) {
+    if (p.quickReplies.isNotEmpty) return false;
+    if (p.text.contains('?') || p.text.contains('？')) return false;
+    if (_strongClaim.hasMatch(p.text)) return true;
+    return !stagingRefused && _weakClaim.hasMatch(p.text);
+  }
 
   Future<GenieModelReply> _generate({
     required List<ChatMessage> messages,
