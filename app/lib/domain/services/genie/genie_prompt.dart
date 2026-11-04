@@ -155,7 +155,8 @@ class GeniePrompt {
     ];
     return 'Shop right now: ${parts.join(', ')}. For "how many due today / '
         'overdue / ready" or the unpaid total, answer from these numbers with '
-        'NO tool call.';
+        'NO tool call. Only a question asking for NAMES ("who owes") needs '
+        'get_outstanding.';
   }
 
   static String _basics(String? languages) => '''

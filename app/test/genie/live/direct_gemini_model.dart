@@ -36,12 +36,13 @@ class DirectGeminiModel implements GenieModel {
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
     void Function(String answerSoFar)? onPartialAnswer,
+    Set<String>? forceToolNames,
   }) async {
     final body = <String, dynamic>{
       'contents': GeminiRestSerializer.serializeContents(messages, audio: userAudio),
       'systemInstruction': GeminiRestSerializer.serializeSystemInstruction(messages),
       'generationConfig': {
-        if (responseSchema != null) ...{
+        if (responseSchema != null && !(forceToolNames != null && forceToolNames.isNotEmpty && tools.isNotEmpty)) ...{
           'responseMimeType': 'application/json',
           'responseSchema': responseSchema,
         },
@@ -49,6 +50,8 @@ class DirectGeminiModel implements GenieModel {
       },
       if (!forceTextOnly && tools.isNotEmpty)
         'tools': GeminiRestSerializer.serializeTools(tools),
+      if (!forceTextOnly && tools.isNotEmpty && forceToolNames != null && forceToolNames.isNotEmpty)
+        'toolConfig': GeminiRestSerializer.forceToolCall(forceToolNames),
     };
 
     final client = HttpClient();

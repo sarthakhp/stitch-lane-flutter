@@ -18,6 +18,9 @@ class GenieSkillSet {
       if (skill.writes && !canWrite) continue;
       if (skill.matches(text)) _loaded.add(skill.id);
     }
+    // The change tools are always on a device that may change things: a model
+    // that has to ask for them first tends to say "done" and stop instead.
+    if (canWrite) _loaded.add('changes');
     if (_loaded.isEmpty) {
       for (final id in GenieSkills.defaultIds) {
         final skill = GenieSkills.byId(id);

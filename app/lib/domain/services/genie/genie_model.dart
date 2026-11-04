@@ -23,6 +23,9 @@ abstract class GenieModel {
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
     void Function(String answerSoFar)? onPartialAnswer,
+
+    /// When set, the model must answer with a call to one of these tools.
+    Set<String>? forceToolNames,
   });
 }
 
@@ -50,6 +53,7 @@ class GatewayGenieModel implements GenieModel {
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
     void Function(String answerSoFar)? onPartialAnswer,
+    Set<String>? forceToolNames,
   }) async {
     final r = await AiGateway.instance
         .chatViaWorker(
@@ -63,6 +67,7 @@ class GatewayGenieModel implements GenieModel {
           callerTag: callerTag,
           userAudio: userAudio,
           onPartialAnswer: onPartialAnswer,
+          forceToolNames: forceToolNames,
         )
         .timeout(perCallTimeout);
     return GenieModelReply(

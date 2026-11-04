@@ -129,6 +129,7 @@ class AiGateway {
     String callerTag = UsageCallerTags.chat,
     ChatAudioPart? userAudio,
     void Function(String answerSoFar)? onPartialAnswer,
+    Set<String>? forceToolNames,
   }) async {
     checkEnabled();
 
@@ -136,6 +137,7 @@ class AiGateway {
         GeminiRestSerializer.serializeContents(messages, audio: userAudio);
     final systemInstruction = GeminiRestSerializer.serializeSystemInstruction(messages);
     final serializedTools = forceTextOnly ? null : (tools.isNotEmpty ? GeminiRestSerializer.serializeTools(tools) : null);
+    final forcing = forceToolNames != null && forceToolNames.isNotEmpty && serializedTools != null;
     final generationConfig = responseSchema == null
         ? null
         : GeminiRestSerializer.jsonGenerationConfig(
@@ -143,6 +145,13 @@ class AiGateway {
             modelName: modelName,
             thinkingLevel: thinkingLevel,
           );
+    // Gemini rejects a forced tool call (ANY) together with a JSON reply
+    // format (400); the forced reply is a function call, not JSON text.
+    if (forcing) {
+      generationConfig
+        ?..remove('responseMimeType')
+        ..remove('responseSchema');
+    }
 
     final request = WorkerChatRequest(
       model: modelName,
@@ -150,6 +159,7 @@ class AiGateway {
       systemInstruction: systemInstruction,
       generationConfig: generationConfig,
       tools: serializedTools,
+      toolConfig: forcing ? GeminiRestSerializer.forceToolCall(forceToolNames) : null,
     );
 
     final sw = Stopwatch()..start();

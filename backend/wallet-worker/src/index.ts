@@ -52,6 +52,7 @@ async function handleChat(req: Request, env: Env, uid: string, ctx: ExecutionCon
     systemInstruction?: unknown;
     generationConfig?: unknown;
     tools?: unknown;
+    toolConfig?: unknown;
   };
 
   // Pre-flight: don't spend money calling Gemini if the wallet is already
@@ -67,6 +68,7 @@ async function handleChat(req: Request, env: Env, uid: string, ctx: ExecutionCon
   if (body.systemInstruction) geminiBody.systemInstruction = body.systemInstruction;
   if (body.generationConfig) geminiBody.generationConfig = body.generationConfig;
   if (body.tools) geminiBody.tools = body.tools;
+  if (body.toolConfig) geminiBody.toolConfig = body.toolConfig;
 
   const geminiRes = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${body.model}:generateContent?key=${env.GEMINI_API_KEY}`,
@@ -98,6 +100,7 @@ async function handleChatStream(req: Request, env: Env, uid: string, ctx: Execut
     systemInstruction?: unknown;
     generationConfig?: unknown;
     tools?: unknown;
+    toolConfig?: unknown;
   };
   if (!isKnownChatModel(body.model)) return json({ error: 'UNKNOWN_MODEL' }, 400);
   const preflightBalance = await readBalance(env, uid);
@@ -107,6 +110,7 @@ async function handleChatStream(req: Request, env: Env, uid: string, ctx: Execut
   if (body.systemInstruction) geminiBody.systemInstruction = body.systemInstruction;
   if (body.generationConfig) geminiBody.generationConfig = body.generationConfig;
   if (body.tools) geminiBody.tools = body.tools;
+  if (body.toolConfig) geminiBody.toolConfig = body.toolConfig;
 
   const geminiRes = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${body.model}:streamGenerateContent?alt=sse&key=${env.GEMINI_API_KEY}`,

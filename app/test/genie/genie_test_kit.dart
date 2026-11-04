@@ -58,6 +58,9 @@ class ScriptedModel implements GenieModel {
 
   /// Per model call: whether a voice clip was attached.
   final audioSeen = <bool>[];
+
+  /// Per model call: the tools it was forced to pick from, if any.
+  final forcedTools = <Set<String>?>[];
   var _next = 0;
   var _callSeq = 0;
 
@@ -76,11 +79,13 @@ class ScriptedModel implements GenieModel {
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
     void Function(String answerSoFar)? onPartialAnswer,
+    Set<String>? forceToolNames,
   }) async {
     if (rejectAudio && userAudio != null) {
       throw Exception('audio not accepted');
     }
     audioSeen.add(userAudio != null);
+    forcedTools.add(forceToolNames);
     requests.add(RecordedRequest(
       messages: List.of(messages),
       toolNames: tools.map((t) => t.name).toSet(),

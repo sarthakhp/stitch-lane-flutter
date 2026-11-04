@@ -87,6 +87,9 @@ class GenieResult {
   /// answered without a final reply (a staged-only turn) or heard no clip.
   final String? heardText;
 
+  /// The single customer this message was clearly about, if there was one.
+  final String? discussedCustomerId;
+
   const GenieResult({
     required this.responseText,
     required this.uiComponents,
@@ -98,6 +101,7 @@ class GenieResult {
     required this.skillsLoaded,
     required this.stoppedEarly,
     this.heardText,
+    this.discussedCustomerId,
   });
 }
 
@@ -179,6 +183,7 @@ class GenieAgent {
     var forceText = false;
     var fastFinished = false;
     var nudgedAboutClaim = false;
+    Set<String>? forceNext;
     String? lastStageError;
     var audioInUse = request.audio != null;
     AIChatMessage reply;
@@ -188,6 +193,8 @@ class GenieAgent {
           canWrite: request.canWrite);
       // The clip goes with the first call only; later calls carry the text.
       final clip = calls == 0 && audioInUse ? request.audio : null;
+      final forced = forceNext;
+      forceNext = null;
       final GenieModelReply r;
       try {
         r = await _generate(
@@ -197,6 +204,7 @@ class GenieAgent {
           forceText: forceText,
           clip: clip,
           onPartialAnswer: request.onPartialAnswer,
+          forceToolNames: forced,
         );
       } catch (e) {
         // A clip the model or network can't take must never block her
@@ -221,6 +229,13 @@ class GenieAgent {
                 _claimsAChange(_parse(reply.contentAsString), stagingRefused: false))) {
           nudgedAboutClaim = true;
           messages.add(ChatMessage.humanText(_claimNudge(lastStageError)));
+          // Telling it was not enough with smaller models: the retry may only
+          // answer with one of the change tools, so it cannot write "done"
+          // again without staging anything.
+          forceNext = {
+            for (final t in tools)
+              if (registry[t.name]?.kind == GenieToolKind.stage) t.name,
+          };
           continue;
         }
         break;
@@ -348,6 +363,8 @@ class GenieAgent {
       skillsLoaded: skills.loadedIds,
       stoppedEarly: stoppedEarly,
       heardText: parsed.heard,
+      discussedCustomerId: request.focusCustomer?.id ??
+          (candidates.length == 1 ? candidates.first.customer.id : null),
     );
   }
 
@@ -426,14 +443,14 @@ class GenieAgent {
   /// "Tap Confirm" and its Hindi/Gujarati forms: the reply says a card is
   /// waiting for her.
   static final _strongClaim = RegExp(
-      r'tap confirm|confirm to apply|तैयार|તૈયાર'
+      r'tap confirm|confirm to apply|please confirm|confirm the change|तैयार|તૈયાર'
       r'|कन्फर्म (करें|कीजिए|करो)|पुष्टि करें|કન્ફર્મ કરો|પુષ્ટિ કરો',
       caseSensitive: false);
 
   /// Past-tense verbs that also appear in honest refusals ("nothing can be
   /// drafted"), so they only count when no staging call was refused.
   static final _weakClaim = RegExp(
-      r'\b(staged|drafted|proposed|set up|marked|recorded|created|updated|added|saved)\b',
+      r'\b(staged|drafted|proposed|prepared|set up|marked|recorded|created|updated|added|saved)\b',
       caseSensitive: false);
 
   /// A reply that says a change is made or ready. A question, or one offering
@@ -457,6 +474,7 @@ class GenieAgent {
     required bool forceText,
     required ChatAudioPart? clip,
     void Function(String answerSoFar)? onPartialAnswer,
+    Set<String>? forceToolNames,
   }) =>
       model.generate(
         messages: messages,
@@ -466,6 +484,7 @@ class GenieAgent {
         forceTextOnly: forceText,
         userAudio: clip,
         onPartialAnswer: onPartialAnswer,
+        forceToolNames: forceToolNames,
       );
 
   /// Adds [action] unless it duplicates a staged one; same-change order

@@ -125,6 +125,14 @@ class GeminiRestSerializer {
     return null;
   }
 
+  /// Makes the model answer with a call to one of [names] instead of text.
+  static Map<String, dynamic> forceToolCall(Set<String> names) => {
+        'functionCallingConfig': {
+          'mode': 'ANY',
+          'allowedFunctionNames': names.toList()..sort(),
+        },
+      };
+
   /// Converts LangChain [ToolSpec]s to Gemini REST `tools` format.
   static List<Map<String, dynamic>> serializeTools(List<ToolSpec> tools) {
     if (tools.isEmpty) return [];

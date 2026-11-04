@@ -162,6 +162,7 @@ class AiChatService {
         toolCalls: result.toolCalls,
         uiComponents: components,
         proposedActions: enrichedActions,
+        customerId: result.discussedCustomerId,
       ));
       _sessionUsage = _sessionUsage + result.usage;
 

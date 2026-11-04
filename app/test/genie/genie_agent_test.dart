@@ -103,6 +103,29 @@ void main() {
       expect(r.responseText, contains('nothing was changed'));
     });
 
+    test('the retry after a false claim may only answer with a change tool', () async {
+      final model = ScriptedModel([
+        Turn.answer("I've staged the price for Meena's suit."),
+        Turn.tools([
+          ('propose_set_price', {'orderIds': ['o-meena-suit'], 'value': 2500}),
+        ]),
+        Turn.answer('ok'),
+      ]);
+      await shop.agent(model).run(ask('meena suit 2500'));
+
+      expect(model.forcedTools.first, isNull); // the first try is free
+      final forced = model.forcedTools[1]!;
+      expect(forced, contains('propose_set_price'));
+      expect(forced.every((n) => n.startsWith('propose_') || n == 'draft_message'), isTrue,
+          reason: 'only change tools: $forced');
+    });
+
+    test('ordinary calls are never forced', () async {
+      final model = ScriptedModel([Turn.answer('Nothing is due today.')]);
+      await shop.agent(model).run(ask('what is due'));
+      expect(model.forcedTools.single, isNull);
+    });
+
     test('a plain answer is not questioned', () async {
       final model = ScriptedModel([Turn.answer('Nothing is due today.')]);
       final r = await shop.agent(model).run(ask('what is due'));

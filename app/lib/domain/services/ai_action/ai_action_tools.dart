@@ -38,7 +38,9 @@ const List<ToolSpec> aiActionToolSpecs = [
     name: AiActionToolNames.proposeSetStatus,
     description:
         'Propose changing an order\'s status. Stages the change for the user '
-        'to confirm — it is NOT applied until they tap Confirm.',
+        'to confirm — it is NOT applied until they tap Confirm. One call sets '
+        'ONE status: to give different orders different statuses, call this '
+        'tool once for each status, all in the same step.',
     inputJsonSchema: {
       'type': 'object',
       'properties': {

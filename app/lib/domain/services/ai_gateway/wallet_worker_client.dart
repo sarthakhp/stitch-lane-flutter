@@ -23,12 +23,16 @@ class WorkerChatRequest {
   final Map<String, dynamic>? generationConfig;
   final List<Map<String, dynamic>>? tools;
 
+  /// Gemini `toolConfig`, e.g. to force a tool call.
+  final Map<String, dynamic>? toolConfig;
+
   const WorkerChatRequest({
     required this.model,
     required this.contents,
     this.systemInstruction,
     this.generationConfig,
     this.tools,
+    this.toolConfig,
   });
 
   Map<String, dynamic> toJson() => {
@@ -37,6 +41,7 @@ class WorkerChatRequest {
         if (systemInstruction != null) 'systemInstruction': systemInstruction,
         if (generationConfig != null) 'generationConfig': generationConfig,
         if (tools != null) 'tools': tools,
+        if (toolConfig != null) 'toolConfig': toolConfig,
       };
 }
 

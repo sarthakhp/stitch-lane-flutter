@@ -36,6 +36,7 @@ class HistoryReplay {
   static String? lastDiscussedCustomerId(List<ChatExchange> exchanges) {
     if (exchanges.isEmpty) return null;
     final e = exchanges.last;
+    if (e.customerId != null) return e.customerId;
     for (final c in e.toolCalls.reversed) {
       final id = c.arguments['customerId'];
       if (id is String && id.isNotEmpty) return id;

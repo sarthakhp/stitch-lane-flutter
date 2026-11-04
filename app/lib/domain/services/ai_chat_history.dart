@@ -71,12 +71,17 @@ class ChatExchange {
   final List<UiComponent> uiComponents;
   final List<ProposedAction> proposedActions;
 
+  /// The one customer this exchange was clearly about (named, or on screen),
+  /// so a follow-up like "mark the order done" knows whose order.
+  final String? customerId;
+
   ChatExchange({
     required this.userText,
     required this.assistantText,
     this.toolCalls = const [],
     this.uiComponents = const [],
     this.proposedActions = const [],
+    this.customerId,
   });
 
   ChatExchange copyWith({List<ProposedAction>? proposedActions}) {
@@ -86,6 +91,7 @@ class ChatExchange {
       toolCalls: toolCalls,
       uiComponents: uiComponents,
       proposedActions: proposedActions ?? this.proposedActions,
+      customerId: customerId,
     );
   }
 
@@ -95,6 +101,7 @@ class ChatExchange {
         'toolCalls': toolCalls.map((t) => t.toJson()).toList(),
         'uiComponents': uiComponents.map((c) => c.toJson()).toList(),
         'proposedActions': proposedActions.map((a) => a.toJson()).toList(),
+        if (customerId != null) 'customerId': customerId,
       };
 
   factory ChatExchange.fromJson(Map<String, dynamic> json) => ChatExchange(
@@ -112,6 +119,7 @@ class ChatExchange {
                 ?.map((a) => ProposedAction.fromJson(a as Map<String, dynamic>))
                 .toList() ??
             [],
+        customerId: json['customerId'] as String?,
       );
 }
 

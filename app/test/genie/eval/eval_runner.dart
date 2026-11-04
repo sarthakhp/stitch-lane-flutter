@@ -95,6 +95,7 @@ class EvalRunner {
           assistantText: r.responseText,
           toolCalls: r.toolCalls,
           proposedActions: r.proposedActions,
+          customerId: r.discussedCustomerId,
         ));
       }
       problems = c.grade(last!);
