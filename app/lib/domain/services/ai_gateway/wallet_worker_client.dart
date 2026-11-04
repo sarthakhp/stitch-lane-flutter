@@ -109,7 +109,17 @@ class WalletWorkerClient {
       final req = http.Request('POST', Uri.parse('$_baseUrl/chat-stream'))
         ..headers.addAll({...headers, 'Content-Type': 'application/json'})
         ..body = jsonEncode(request.toJson());
-      final res = await client.send(req).timeout(_timeout);
+      var res = await client.send(req).timeout(_timeout);
+      for (final delay in _retryDelays) {
+        if (!_transientStatuses.contains(res.statusCode)) break;
+        AppLogger.warning('WalletWorkerClient: /chat-stream got ${res.statusCode}, retrying');
+        await res.stream.drain<void>();
+        await Future.delayed(delay);
+        final again = http.Request('POST', req.url)
+          ..headers.addAll(req.headers)
+          ..body = req.body;
+        res = await client.send(again).timeout(_timeout);
+      }
 
       if (res.statusCode != 200) {
         final text = await res.stream.bytesToString();
@@ -158,18 +168,33 @@ class WalletWorkerClient {
     return body['result'] as Map<String, dynamic>;
   }
 
+  /// Google's side sometimes fails for a moment (502/503/504 through the
+  /// Worker). A call is only billed when it succeeds, so asking again is safe.
+  static const _transientStatuses = {502, 503, 504};
+  static const _retryDelays = [Duration(milliseconds: 800), Duration(seconds: 2)];
+
   Future<Map<String, dynamic>> _post(
     String path,
     Map<String, dynamic> payload,
   ) async {
     final headers = await _authHeaders();
-    final response = await http
-        .post(
-          Uri.parse('$_baseUrl$path'),
-          headers: {...headers, 'Content-Type': 'application/json'},
-          body: jsonEncode(payload),
-        )
-        .timeout(_timeout);
+    http.Response response;
+    var attempt = 0;
+    while (true) {
+      response = await http
+          .post(
+            Uri.parse('$_baseUrl$path'),
+            headers: {...headers, 'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(_timeout);
+      if (!_transientStatuses.contains(response.statusCode) ||
+          attempt >= _retryDelays.length) {
+        break;
+      }
+      AppLogger.warning('WalletWorkerClient: $path got ${response.statusCode}, retrying');
+      await Future.delayed(_retryDelays[attempt++]);
+    }
 
     if (response.statusCode == 402) {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
