@@ -1,3 +1,4 @@
+import 'ai_chat_history.dart' show ToolCallRecord;
 import 'ai_action/proposed_action.dart';
 
 class UiComponent {
@@ -60,6 +61,9 @@ class AiChatMessage {
   /// reply only, not saved with the chat).
   final List<String> quickReplies;
 
+  /// The tool calls behind this answer, for the "Used N steps" row.
+  final List<ToolCallRecord> steps;
+
   AiChatMessage({
     required this.text,
     required this.isUser,
@@ -67,6 +71,7 @@ class AiChatMessage {
     this.uiComponents = const [],
     this.proposedActions = const [],
     this.quickReplies = const [],
+    this.steps = const [],
   });
 
   AiChatMessage copyWith({List<ProposedAction>? proposedActions}) {
@@ -77,6 +82,7 @@ class AiChatMessage {
       uiComponents: uiComponents,
       proposedActions: proposedActions ?? this.proposedActions,
       quickReplies: quickReplies,
+      steps: steps,
     );
   }
 }
@@ -86,10 +92,14 @@ class AiTokenUsage {
   final int responseTokens;
   final int totalTokens;
 
+  /// Prompt tokens the provider served from its cache (part of [promptTokens]).
+  final int cachedTokens;
+
   const AiTokenUsage({
     required this.promptTokens,
     required this.responseTokens,
     required this.totalTokens,
+    this.cachedTokens = 0,
   });
 
   static const zero = AiTokenUsage(promptTokens: 0, responseTokens: 0, totalTokens: 0);
@@ -98,6 +108,7 @@ class AiTokenUsage {
         promptTokens: promptTokens + other.promptTokens,
         responseTokens: responseTokens + other.responseTokens,
         totalTokens: totalTokens + other.totalTokens,
+        cachedTokens: cachedTokens + other.cachedTokens,
       );
 }
 
@@ -111,6 +122,9 @@ class AiChatResponse {
   /// What the model heard in her voice clip, when it said.
   final String? heardText;
 
+  /// What the agent did to produce [text].
+  final List<ToolCallRecord> steps;
+
   AiChatResponse({
     required this.text,
     required this.usage,
@@ -118,5 +132,6 @@ class AiChatResponse {
     this.proposedActions = const [],
     this.quickReplies = const [],
     this.heardText,
+    this.steps = const [],
   });
 }

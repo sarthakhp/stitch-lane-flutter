@@ -18,13 +18,15 @@ class GenieSkillSet {
       if (skill.writes && !canWrite) continue;
       if (skill.matches(text)) _loaded.add(skill.id);
     }
-    _loaded.addAll(extra);
     if (_loaded.isEmpty) {
       for (final id in GenieSkills.defaultIds) {
         final skill = GenieSkills.byId(id);
         if (skill != null && (canWrite || !skill.writes)) _loaded.add(id);
       }
     }
+    // Skills carried over from earlier in the chat are added on top, so the
+    // set only ever grows within a chat.
+    _loaded.addAll(extra);
     _canWrite = canWrite;
   }
 

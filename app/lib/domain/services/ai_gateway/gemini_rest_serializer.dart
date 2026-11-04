@@ -20,6 +20,24 @@ class GeminiRestSerializer {
   /// replayed without it, so those turns are sent back verbatim.
   static final Map<String, List<dynamic>> _rawToolTurns = {};
 
+  /// Puts a stored tool-calling turn back into the replay caches, so a chat
+  /// reloaded after an app restart can be sent again with its original
+  /// thought signatures. [calls] are the (id, tool name) pairs of that turn.
+  static void registerToolTurn(
+    List<dynamic> parts,
+    List<({String id, String name})> calls,
+  ) {
+    if (calls.isEmpty) return;
+    _rawToolTurns[calls.first.id] = parts;
+    for (final c in calls) {
+      _toolNames[c.id] = c.name;
+    }
+  }
+
+  /// The raw model parts of the tool-calling turn whose first call has [id],
+  /// for saving with the chat. Null if it is not (or no longer) cached.
+  static List<dynamic>? rawTurnFor(String id) => _rawToolTurns[id];
+
   /// Tool name per call id, for `functionResponse.name`.
   static final Map<String, String> _toolNames = {};
   static int _callSeq = 0;
@@ -202,7 +220,8 @@ class GeminiRestSerializer {
   }
 
   /// Extracts token usage from a Gemini REST response's usageMetadata.
-  static ({int promptTokens, int responseTokens, int totalTokens}) parseUsage(
+  static ({int promptTokens, int responseTokens, int totalTokens, int cachedTokens})
+      parseUsage(
     Map<String, dynamic> response,
   ) {
     final meta = response['usageMetadata'] as Map<String, dynamic>?;
@@ -210,6 +229,7 @@ class GeminiRestSerializer {
       promptTokens: (meta?['promptTokenCount'] as num?)?.toInt() ?? 0,
       responseTokens: (meta?['candidatesTokenCount'] as num?)?.toInt() ?? 0,
       totalTokens: (meta?['totalTokenCount'] as num?)?.toInt() ?? 0,
+      cachedTokens: (meta?['cachedContentTokenCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

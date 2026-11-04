@@ -42,6 +42,28 @@ describe('Gemini pricing', () => {
     expect(costMinorForGemini('gemini-3.5-flash-lite', { candidatesTokenCount: 1_000_000 }).costMinor).toBe(paise(2.5));
   });
 
+  it('bills tokens read from cache at a tenth of the input rate', () => {
+    // 3.5 flash-lite: 1M prompt tokens, 800k of them cached: 0.2M at $0.30 + 0.8M at $0.03
+    const r = costMinorForGemini('gemini-3.5-flash-lite', {
+      promptTokenCount: 1_000_000,
+      cachedContentTokenCount: 800_000,
+    });
+    expect(r.costMinor).toBe(paise(0.2 * 0.3 + 0.8 * 0.03));
+  });
+
+  it('never bills more than the prompt for cached tokens, nor less than zero', () => {
+    const r = costMinorForGemini('gemini-3.5-flash-lite', {
+      promptTokenCount: 1000,
+      cachedContentTokenCount: 5000,
+    });
+    expect(r.costMinor).toBe(paise((1000 / 1e6) * 0.3 * 0.1));
+  });
+
+  it('a call with no cache field is billed exactly as before', () => {
+    expect(costMinorForGemini('gemini-3.5-flash-lite', { promptTokenCount: 1_000_000 }).costMinor)
+      .toBe(paise(0.3));
+  });
+
   it('rounds up so a call is never free, and a tiny call still costs a paisa', () => {
     expect(costMinorForGemini('gemini-3.1-flash-lite', { promptTokenCount: 1 }).costMinor).toBe(1);
   });

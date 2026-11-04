@@ -33,11 +33,17 @@ class ToolCallRecord {
   final Map<String, dynamic> arguments;
   final String response;
 
+  /// The model's raw reply parts (with thought signatures) for the turn this
+  /// call started. Set on the first call of each model turn only; needed to
+  /// replay the turn to Gemini 3 as it was written.
+  final List<dynamic>? turnParts;
+
   ToolCallRecord({
     required this.id,
     required this.name,
     required this.arguments,
     required this.response,
+    this.turnParts,
   });
 
   Map<String, dynamic> toJson() => {
@@ -45,6 +51,7 @@ class ToolCallRecord {
         'name': name,
         'arguments': arguments,
         'response': response,
+        if (turnParts != null) 'turnParts': turnParts,
       };
 
   factory ToolCallRecord.fromJson(Map<String, dynamic> json) => ToolCallRecord(
@@ -52,6 +59,7 @@ class ToolCallRecord {
         name: json['name'] as String,
         arguments: Map<String, dynamic>.from(json['arguments'] as Map),
         response: json['response'] as String,
+        turnParts: json['turnParts'] as List<dynamic>?,
       );
 }
 

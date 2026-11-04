@@ -117,7 +117,7 @@ class AiGateway {
       ({
         AIChatMessage message,
         int newBalanceMinor,
-        ({int promptTokens, int responseTokens, int totalTokens}) usage,
+        ({int promptTokens, int responseTokens, int totalTokens, int cachedTokens}) usage,
       })> chatViaWorker({
     required List<ChatMessage> messages,
     required String modelName,

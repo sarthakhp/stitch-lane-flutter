@@ -1,5 +1,8 @@
 import 'dart:async';
 import '../domain/services/voice_context.dart';
+import '../domain/services/genie/genie_step.dart';
+import 'widgets/ai/steps/ai_agent_steps.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -70,6 +73,9 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
 
   /// The answer so far while the model is still writing it.
   String _streamingText = '';
+
+  /// The agent's steps for the message being answered, in the order started.
+  final List<GenieStep> _liveSteps = [];
   bool _isInitializing = true;
 
   // Bumping this re-creates the input area in voice mode — lets the shell
@@ -175,6 +181,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       _messages.add(AiChatMessage(text: trimmed, isUser: true, wasVoiceInput: wasVoiceInput));
       _isLoading = true;
       _streamingText = '';
+      _liveSteps.clear();
     });
     _scrollToBottom();
 
@@ -194,6 +201,18 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       languageNames:
           LanguagePrompts.hasNative ? LanguagePrompts.names : null,
       audioWavPath: wasVoiceInput ? audioWavPath : null,
+      onStep: (step) {
+        if (!mounted) return;
+        setState(() {
+          final i = _liveSteps.indexWhere((s) => s.id == step.id);
+          if (i >= 0) {
+            _liveSteps[i] = step;
+          } else {
+            _liveSteps.add(step);
+          }
+        });
+        _scrollToBottom();
+      },
       onPartialAnswer: (text) {
         if (!mounted) return;
         setState(() => _streamingText = text);
@@ -221,9 +240,11 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
           uiComponents: response.uiComponents,
           proposedActions: response.proposedActions,
           quickReplies: response.quickReplies,
+          steps: response.steps,
         ));
         _isLoading = false;
         _streamingText = '';
+        _liveSteps.clear();
       });
       await _chatService.saveChat();
       _scrollToBottom();
@@ -533,13 +554,28 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       itemBuilder: (context, index) {
         if (index == _messages.length) {
           // Until the first words arrive, the dots; then the answer itself.
-          return _streamingText.isEmpty
-              ? const AiTypingIndicator()
-              : AiMessageBubble(
-                  message: AiChatMessage(text: _streamingText, isUser: false));
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AiLiveSteps(steps: _liveSteps),
+              _streamingText.isEmpty
+                  ? const AiTypingIndicator()
+                  : AiMessageBubble(
+                      message: AiChatMessage(text: _streamingText, isUser: false)),
+            ],
+          );
         }
         final message = _messages[index];
-        final bubble = AiMessageBubble(message: message, ttsService: _ttsService);
+        final bubble = message.steps.isEmpty
+            ? AiMessageBubble(message: message, ttsService: _ttsService)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // The steps come before the answer they led to.
+                  AiStepsSummary(steps: message.steps),
+                  AiMessageBubble(message: message, ttsService: _ttsService),
+                ],
+              );
         final Widget content = message.proposedActions.isEmpty
             ? bubble
             : Column(

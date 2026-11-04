@@ -15,9 +15,15 @@ import 'ai_runtime_config.dart';
 import 'genie/genie_agent.dart';
 import 'genie/genie_data.dart';
 import 'genie/genie_model.dart';
+import 'genie/genie_step.dart';
+import 'genie/history_replay.dart';
 
 class AiChatService {
   List<ChatExchange> _exchanges = [];
+
+  /// Skills loaded so far in this chat; carried into each request so the
+  /// system prompt and tool list stay identical between messages.
+  Set<String> _skills = {};
   AiTokenUsage _sessionUsage = AiTokenUsage.zero;
 
   AiTokenUsage get sessionUsage => _sessionUsage;
@@ -42,6 +48,7 @@ class AiChatService {
                 isUser: false,
                 uiComponents: e.uiComponents,
                 proposedActions: e.proposedActions,
+                steps: e.toolCalls,
               ),
             ])
         .toList();
@@ -58,6 +65,7 @@ class AiChatService {
 
   Future<void> clearChat() async {
     _exchanges.clear();
+    _skills = {};
     _sessionUsage = AiTokenUsage.zero;
     await AiChatHistory.clear();
   }
@@ -96,6 +104,7 @@ class AiChatService {
     String? languageNames,
     String? audioWavPath,
     void Function(String answerSoFar)? onPartialAnswer,
+    void Function(GenieStep step)? onStep,
     GenieData data = const SqliteGenieData(),
   }) async {
     try {
@@ -119,10 +128,13 @@ class AiChatService {
                 phone: focusCustomer.phoneNumber,
               ),
         languageNames: languageNames,
-        historyText: AiChatHistory.buildHistoryText(_exchanges),
+        priorMessages: HistoryReplay.build(_exchanges),
+        carriedSkills: _skills,
         audio: clip,
         onPartialAnswer: onPartialAnswer,
+        onStep: onStep,
       ));
+      _skills = {..._skills, ...result.skillsLoaded};
 
       final enriched = await _enrichComponents(
         result.uiComponents,
@@ -159,6 +171,7 @@ class AiChatService {
         proposedActions: enrichedActions,
         quickReplies: result.quickReplies,
         heardText: result.heardText,
+        steps: result.toolCalls,
       );
     } on WalletEmptyException {
       clearThoughtSignatureCache();

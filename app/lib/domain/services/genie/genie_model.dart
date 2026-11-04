@@ -68,6 +68,7 @@ class GatewayGenieModel implements GenieModel {
     return GenieModelReply(
       r.message,
       AiTokenUsage(
+        cachedTokens: r.usage.cachedTokens,
         promptTokens: r.usage.promptTokens,
         responseTokens: r.usage.responseTokens,
         totalTokens: r.usage.totalTokens,

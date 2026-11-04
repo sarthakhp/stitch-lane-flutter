@@ -9,8 +9,10 @@ import '../ai_action/proposed_action.dart';
 import '../ai_chat_config.dart' show aiResponseSchema;
 import '../ai_chat_history.dart' show ToolCallRecord;
 import '../ai_chat_models.dart';
-import '../ai_gateway/gemini_rest_serializer.dart' show ChatAudioPart;
+import '../ai_gateway/gemini_rest_serializer.dart' show ChatAudioPart, GeminiRestSerializer;
 import 'genie_data.dart';
+import 'genie_step.dart';
+import 'history_replay.dart';
 import 'genie_model.dart';
 import 'genie_prompt.dart';
 import 'genie_registry.dart';
@@ -35,6 +37,17 @@ class GenieRequest {
   /// show it at once. Only plain answers produce text; tool calls do not.
   final void Function(String answerSoFar)? onPartialAnswer;
 
+  /// Earlier turns of this chat as real messages (see [HistoryReplay]). They
+  /// go before her new message, unchanged, so the provider can cache them.
+  final List<ChatMessage> priorMessages;
+
+  /// Skills already loaded earlier in this chat. Kept loaded so the system
+  /// prompt and tool list stay the same from message to message.
+  final Set<String> carriedSkills;
+
+  /// Told as each tool call starts and finishes, for showing the steps.
+  final void Function(GenieStep step)? onStep;
+
   const GenieRequest({
     required this.userMessage,
     this.canWrite = true,
@@ -44,6 +57,9 @@ class GenieRequest {
     this.historyText,
     this.audio,
     this.onPartialAnswer,
+    this.priorMessages = const [],
+    this.carriedSkills = const {},
+    this.onStep,
   });
 }
 
@@ -113,6 +129,7 @@ class GenieAgent {
     final skills = GenieSkillSet.forRequest(
       request.userMessage,
       canWrite: request.canWrite,
+      extra: request.carriedSkills,
     );
     final shop = await _snapshot(clock);
     final candidates = await _candidates(request);
@@ -129,11 +146,14 @@ class GenieAgent {
       screen: request.screen,
       focusCustomer: request.focusCustomer,
       candidates: candidates,
-      historyText: request.historyText,
+      // Real earlier turns replace the text recap; the recap stays only as a
+      // fallback for callers that still pass one.
+      historyText: request.priorMessages.isEmpty ? request.historyText : null,
     ));
 
     final messages = <ChatMessage>[
       ChatMessage.system(systemPrompt()),
+      ...request.priorMessages,
       ChatMessage.humanText(request.audio == null
           ? '$liveData\n\n[HER MESSAGE]\n${request.userMessage}'
           : '$liveData\n\n[HER MESSAGE: a voice clip is attached. The text below '
@@ -198,6 +218,14 @@ class GenieAgent {
       }
       if (forceText) break; // asked for text only but it still wants tools
 
+      for (final call in reply.toolCalls) {
+        request.onStep?.call(GenieStep(
+          id: call.id,
+          name: call.name,
+          arguments: call.arguments,
+          status: GenieStepStatus.running,
+        ));
+      }
       final outcomes = await Future.wait([
         for (final call in reply.toolCalls)
           if (seenCalls.containsKey(_signature(call)))
@@ -226,11 +254,23 @@ class GenieAgent {
         final signature = _signature(call);
         seenCalls[signature] = (seenCalls[signature] ?? 0) + 1;
 
+        request.onStep?.call(GenieStep(
+          id: call.id,
+          name: call.name,
+          arguments: call.arguments,
+          status: GenieStepStatus.running,
+        ).finished(
+          failed: out.isError,
+          result: HistoryReplay.storedResult(out.content),
+        ));
         records.add(ToolCallRecord(
           id: call.id,
           name: call.name,
           arguments: call.arguments,
-          response: out.content,
+          response: HistoryReplay.storedResult(out.content),
+          // The first call of a model turn carries the turn's raw parts, so
+          // the turn can be replayed later exactly as the model wrote it.
+          turnParts: i == 0 ? GeminiRestSerializer.rawTurnFor(call.id) : null,
         ));
         messages.add(ChatMessage.tool(toolCallId: call.id, content: out.content));
       }
@@ -286,7 +326,7 @@ class GenieAgent {
 
     AppLogger.info('GENIE: calls=$calls tools=${records.map((r) => r.name).join(',')} '
         'skills=${skills.loadedIds.join(',')} staged=${staged.length} '
-        'tokens=${usage.totalTokens} ms=${clockwatch.elapsedMilliseconds}');
+        'tokens=${usage.totalTokens} cached=${usage.cachedTokens} ms=${clockwatch.elapsedMilliseconds}');
 
     return GenieResult(
       responseText: text,

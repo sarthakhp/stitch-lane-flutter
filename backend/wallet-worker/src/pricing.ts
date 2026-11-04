@@ -31,8 +31,18 @@ const CHAT_RATES: Record<string, RateUsdPerMillion> = {
   'gemini-2.0-flash': { inputPerMillion: 0.10, audioInputPerMillion: 0.70, outputPerMillion: 0.40 },
 };
 
+/**
+ * Prompt tokens served from Google's cache are billed at a tenth of the input
+ * rate (Gemini 3.5 Flash-Lite: $0.03 against $0.30, checked 2026-11-04; the
+ * other models follow the same 10% pattern). Only appears in usage when the
+ * provider actually reused a cached prefix.
+ */
+const CACHED_INPUT_SHARE = 0.1;
+
 export interface GeminiUsage {
   promptTokenCount?: number;
+  /** Prompt tokens read from cache; already included in promptTokenCount. */
+  cachedContentTokenCount?: number;
   candidatesTokenCount?: number;
   thoughtsTokenCount?: number;
   promptTokensDetails?: { modality?: string; tokenCount?: number }[];
@@ -53,9 +63,12 @@ export function costMinorForGemini(model: string, usage: GeminiUsage | undefined
   const audio = (usage?.promptTokensDetails ?? [])
     .filter((d) => d.modality === 'AUDIO')
     .reduce((sum, d) => sum + (d.tokenCount ?? 0), 0);
+  // Cached tokens are a share of the prompt, never more than the text part.
+  const cached = Math.min(usage?.cachedContentTokenCount ?? 0, Math.max(0, prompt - audio));
   const output = (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0);
   const usd =
-    ((prompt - audio) / 1e6) * rate.inputPerMillion +
+    ((prompt - audio - cached) / 1e6) * rate.inputPerMillion +
+    (cached / 1e6) * rate.inputPerMillion * CACHED_INPUT_SHARE +
     (audio / 1e6) * rate.audioInputPerMillion +
     (output / 1e6) * rate.outputPerMillion;
   return { costMinor: Math.ceil(usd * USD_TO_INR * 100), hasAudio: audio > 0 };
