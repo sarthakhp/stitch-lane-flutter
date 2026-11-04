@@ -344,7 +344,8 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
         executedOrderIds: result.executedOrderIds);
     await _chatService.updateActionOutcome(edited.id, status,
         resultMessage: result.message,
-        executedOrderIds: result.executedOrderIds);
+        executedOrderIds: result.executedOrderIds,
+        editedParams: edited.params);
   }
 
   Future<ActionResult> _openWhatsApp(ProposedAction action) async {

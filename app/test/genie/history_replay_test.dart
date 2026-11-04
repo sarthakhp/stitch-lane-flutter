@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:langchain/langchain.dart';
+import 'package:stitch_lane_app/domain/services/ai_action/proposed_action.dart';
 import 'package:stitch_lane_app/domain/services/ai_chat_history.dart';
 import 'package:stitch_lane_app/domain/services/ai_gateway/gemini_rest_serializer.dart';
 import 'package:stitch_lane_app/domain/services/genie/genie_agent.dart';
@@ -67,6 +68,48 @@ void main() {
     expect(answer.toolCalls, isEmpty);
     expect(answer.contentAsString, contains('Steps taken: find_customers'));
     expect(_bytes(m), isNot(contains('functionCall')));
+  });
+
+  group('what she did with a card is told to the model', () {
+    ChatExchange withCard(ActionStatus status, {String? result, List<String> done = const []}) =>
+        ChatExchange(
+          userText: 'meena price 5500',
+          assistantText: 'Tap Confirm to apply.',
+          proposedActions: [
+            ProposedAction(
+              id: 'a1',
+              kind: ProposedActionKind.setPrice,
+              params: const {'value': 5500},
+              candidateOrderIds: const ['o-meena-suit'],
+              status: status,
+              resultMessage: result,
+              executedOrderIds: done,
+            ),
+          ],
+        );
+
+    String told(ChatExchange e) => HistoryReplay.build([e]).last.contentAsString;
+
+    test('confirmed: applied, with the result and the order', () {
+      final t = told(withCard(ActionStatus.done,
+          result: 'Price set to ₹5500 (was ₹6000).', done: ['o-meena-suit']));
+      expect(t, contains('she tapped Confirm and it was applied'));
+      expect(t, contains('Set price to ₹5500'));
+      expect(t, contains('was ₹6000'));
+      expect(t, contains('o-meena-suit'));
+    });
+
+    test('cancelled: nothing changed', () {
+      expect(told(withCard(ActionStatus.cancelled)), contains('she cancelled it; nothing was changed'));
+    });
+
+    test('not tapped yet is said as such', () {
+      expect(told(withCard(ActionStatus.proposed)), contains('has not tapped Confirm yet'));
+    });
+
+    test('undone is not left looking applied', () {
+      expect(told(withCard(ActionStatus.undone)), contains('then she undid it'));
+    });
   });
 
   test('the same chat always gives the same bytes', () {

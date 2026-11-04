@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:langchain/langchain.dart';
 
 import '../ai_action/action_labels.dart';
+import '../ai_action/proposed_action.dart';
 import '../ai_chat_history.dart';
 import '../ai_gateway/gemini_rest_serializer.dart';
 
@@ -109,8 +110,10 @@ class HistoryReplay {
   static String _answer(ChatExchange e) {
     final b = StringBuffer(e.assistantText);
     for (final a in e.proposedActions) {
-      b.write('\n[Card: ${ActionLabels.changeSummary(a)} · ${a.status.name}');
+      b.write('\n[Card: ${ActionLabels.changeSummary(a)} · ${_outcome(a)}');
       if (a.resultMessage != null) b.write(' · ${a.resultMessage}');
+      final ids = a.executedOrderIds.isNotEmpty ? a.executedOrderIds : a.candidateOrderIds;
+      if (ids.isNotEmpty) b.write(' · order ${ids.join(', ')}');
       b.write(']');
     }
     if (e.uiComponents.isNotEmpty) {
@@ -118,6 +121,15 @@ class HistoryReplay {
     }
     return b.toString();
   }
+
+  /// What became of a card, in words the model cannot misread.
+  static String _outcome(ProposedAction a) => switch (a.status) {
+        ActionStatus.proposed => 'waiting: she has not tapped Confirm yet',
+        ActionStatus.done => 'she tapped Confirm and it was applied',
+        ActionStatus.cancelled => 'she cancelled it; nothing was changed',
+        ActionStatus.failed => 'it failed; nothing was changed',
+        ActionStatus.undone => 'applied, then she undid it; it is back as before',
+      };
 
   static int _size(ChatExchange e) {
     var n = e.userText.length + _answer(e).length;

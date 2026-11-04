@@ -94,10 +94,11 @@ class AiActionRunner {
             return ActionResult(
                 true, 'Already ${ActionLabels.statusLabel(target.name)}.');
           }
+          final oldStatus = order.status;
           await OrderActionService.setStatus(
               orderState, orderRepo, order, target);
-          return ActionResult(
-              true, 'Marked as ${ActionLabels.statusLabel(target.name)}.');
+          return ActionResult(true,
+              'Marked as ${ActionLabels.statusLabel(target.name)} (was ${ActionLabels.statusLabel(oldStatus.name)}).');
 
         case ProposedActionKind.recordPayment:
           if (order.value == null) {
@@ -123,8 +124,10 @@ class AiActionRunner {
           if (value < 0) {
             return const ActionResult(false, 'Price cannot be negative.');
           }
+          final oldValue = order.value;
           await OrderActionService.setPrice(orderState, orderRepo, order, value);
-          return ActionResult(true, 'Price set to ₹$value.');
+          return ActionResult(true,
+              'Price set to ₹$value (was ${oldValue == null ? 'not set' : '₹$oldValue'}).');
 
         case ProposedActionKind.setDueDate:
           final iso = action.params['dueDate'] as String?;
@@ -132,9 +135,10 @@ class AiActionRunner {
           if (date == null) {
             return const ActionResult(false, 'Could not read that date.');
           }
+          final oldDue = order.dueDate;
           await OrderActionService.setDueDate(orderState, orderRepo, order, date);
-          return ActionResult(
-              true, 'Due date set to ${ActionLabels.prettyDate(iso)}.');
+          return ActionResult(true,
+              'Due date set to ${ActionLabels.prettyDate(iso)} (was ${ActionLabels.prettyDate(oldDue.toIso8601String())}).');
 
         case ProposedActionKind.addOrderNote:
           final note = (action.params['note'] as String?)?.trim() ?? '';

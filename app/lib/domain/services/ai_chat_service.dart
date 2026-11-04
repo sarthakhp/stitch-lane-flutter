@@ -303,6 +303,7 @@ class AiChatService {
     ActionStatus status, {
     String? resultMessage,
     List<String> executedOrderIds = const [],
+    Map<String, dynamic>? editedParams,
   }) async {
     for (var i = 0; i < _exchanges.length; i++) {
       final exchange = _exchanges[i];
@@ -315,6 +316,9 @@ class AiChatService {
         status: status,
         resultMessage: resultMessage,
         executedOrderIds: executedOrderIds,
+        // What she changed on the card before confirming (a due date she
+        // picked, a note she edited) is what was applied.
+        params: editedParams,
       );
       _exchanges[i] = exchange.copyWith(proposedActions: updated);
       await saveChat();
