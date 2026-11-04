@@ -95,6 +95,7 @@ class AiChatService {
     Customer? focusCustomer,
     String? languageNames,
     String? audioWavPath,
+    void Function(String answerSoFar)? onPartialAnswer,
     GenieData data = const SqliteGenieData(),
   }) async {
     try {
@@ -120,6 +121,7 @@ class AiChatService {
         languageNames: languageNames,
         historyText: AiChatHistory.buildHistoryText(_exchanges),
         audio: clip,
+        onPartialAnswer: onPartialAnswer,
       ));
 
       final enriched = await _enrichComponents(

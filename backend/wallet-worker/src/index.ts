@@ -2,6 +2,7 @@ import type { Env } from './env';
 import { verifyFirebaseIdToken } from './verifyToken';
 import { readBalance, deductFromWallet } from './firestore';
 import { handleStream } from './stream';
+import { SseUsageTracker } from './sse';
 import { verifyAppCheckToken } from './verifyAppCheck';
 import { isKnownChatModel, costMinorForGemini, type GeminiUsage, costMinorForSarvamStt, costMinorForSarvamTts } from './pricing';
 
@@ -82,6 +83,89 @@ async function handleChat(req: Request, env: Env, uid: string, ctx: ExecutionCon
   const { costMinor, hasAudio } = costMinorForGemini(body.model, result.usageMetadata);
 
   return respondThenDeduct(ctx, env, uid, costMinor, { provider: 'gemini', model: body.model, kind: hasAudio ? 'multimodal' : 'chat', costMinor }, result, preflightBalance);
+}
+
+/**
+ * Same request and billing as /chat, but the provider's reply is passed
+ * through as it arrives (Server-Sent Events) so the app can show text
+ * immediately. The charge is taken once the provider finishes, from its last
+ * usage figures, even if the app has gone away meanwhile.
+ */
+async function handleChatStream(req: Request, env: Env, uid: string, ctx: ExecutionContext): Promise<Response> {
+  const body = (await req.json()) as {
+    model: string;
+    contents: unknown;
+    systemInstruction?: unknown;
+    generationConfig?: unknown;
+    tools?: unknown;
+  };
+  if (!isKnownChatModel(body.model)) return json({ error: 'UNKNOWN_MODEL' }, 400);
+  const preflightBalance = await readBalance(env, uid);
+  if (preflightBalance <= 0) return walletEmptyResponse(preflightBalance);
+
+  const geminiBody: Record<string, unknown> = { contents: body.contents };
+  if (body.systemInstruction) geminiBody.systemInstruction = body.systemInstruction;
+  if (body.generationConfig) geminiBody.generationConfig = body.generationConfig;
+  if (body.tools) geminiBody.tools = body.tools;
+
+  const geminiRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${body.model}:streamGenerateContent?alt=sse&key=${env.GEMINI_API_KEY}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(geminiBody),
+    },
+  );
+  if (!geminiRes.ok || !geminiRes.body) {
+    const detail = await geminiRes.text();
+    console.error('PROVIDER_ERROR', url_path(req), geminiRes.status, detail.slice(0, 2000));
+    return json({ error: 'PROVIDER_ERROR', status: geminiRes.status, detail }, 502);
+  }
+
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const tracker = new SseUsageTracker();
+
+  // Runs to the end of the provider's stream even if the app disconnects, so
+  // the call is always billed from its final usage.
+  ctx.waitUntil(
+    (async () => {
+      const writer = writable.getWriter();
+      const reader = geminiRes.body!.getReader();
+      const decoder = new TextDecoder();
+      let clientGone = false;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          tracker.feed(decoder.decode(value, { stream: true }));
+          if (!clientGone) {
+            try {
+              await writer.write(value);
+            } catch {
+              clientGone = true;
+            }
+          }
+        }
+        tracker.finish();
+        if (!clientGone) await writer.close().catch(() => {});
+      } catch (e) {
+        console.error('stream failed', uid, String(e));
+        await writer.abort(e).catch(() => {});
+      } finally {
+        const { costMinor, hasAudio } = costMinorForGemini(body.model, tracker.usage);
+        await deductFromWallet({
+          env,
+          uid,
+          costMinor,
+          ledger: { provider: 'gemini', model: body.model, kind: hasAudio ? 'multimodal' : 'chat', costMinor },
+        }).catch((e) => console.error('deduct failed', uid, 'chat-stream', costMinor, String(e)));
+      }
+    })(),
+  );
+
+  return new Response(readable, {
+    headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
+  });
 }
 
 /** Same shape as /chat — structured extraction is just a chat call with a responseSchema. */
@@ -220,6 +304,8 @@ export default {
       switch (url.pathname) {
         case '/chat':
           return await handleChat(req, env, uid, ctx);
+        case '/chat-stream':
+          return await handleChatStream(req, env, uid, ctx);
         case '/extract':
           return await handleExtract(req, env, uid, ctx);
         case '/stt-batch':

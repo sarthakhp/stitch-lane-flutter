@@ -75,6 +75,7 @@ class ScriptedModel implements GenieModel {
     required String runId,
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
+    void Function(String answerSoFar)? onPartialAnswer,
   }) async {
     if (rejectAudio && userAudio != null) {
       throw Exception('audio not accepted');

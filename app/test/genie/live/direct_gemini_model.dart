@@ -35,6 +35,7 @@ class DirectGeminiModel implements GenieModel {
     required String runId,
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
+    void Function(String answerSoFar)? onPartialAnswer,
   }) async {
     final body = <String, dynamic>{
       'contents': GeminiRestSerializer.serializeContents(messages, audio: userAudio),

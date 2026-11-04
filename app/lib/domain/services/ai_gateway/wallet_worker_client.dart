@@ -99,6 +99,44 @@ class WalletWorkerClient {
     );
   }
 
+  /// Like [chat], but the Worker passes Gemini's reply through as it is
+  /// written. Yields each decoded Server-Sent-Events chunk. Throws the same
+  /// exceptions as [chat], before any chunk, for 402 / 429 / other failures.
+  Stream<Map<String, dynamic>> chatStream(WorkerChatRequest request) async* {
+    final headers = await _authHeaders();
+    final client = http.Client();
+    try {
+      final req = http.Request('POST', Uri.parse('$_baseUrl/chat-stream'))
+        ..headers.addAll({...headers, 'Content-Type': 'application/json'})
+        ..body = jsonEncode(request.toJson());
+      final res = await client.send(req).timeout(_timeout);
+
+      if (res.statusCode != 200) {
+        final text = await res.stream.bytesToString();
+        if (res.statusCode == 402) {
+          final body = jsonDecode(text) as Map<String, dynamic>;
+          throw WalletEmptyException((body['balanceMinor'] as num?)?.toInt() ?? 0);
+        }
+        if (res.statusCode == 429) throw const AiRateLimitedException();
+        throw WorkerHttpException('/chat-stream', res.statusCode, text);
+      }
+
+      final lines = res.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          // A stalled stream must fail, not hang the chat.
+          .timeout(const Duration(seconds: 30));
+      await for (final line in lines) {
+        if (!line.startsWith('data:')) continue;
+        final payload = line.substring(5).trim();
+        if (payload.isEmpty || payload == '[DONE]') continue;
+        yield jsonDecode(payload) as Map<String, dynamic>;
+      }
+    } finally {
+      client.close();
+    }
+  }
+
   /// One-shot Sarvam transcription via the Worker. Returns the raw Sarvam
   /// response (`transcript` etc.). Throws [WalletEmptyException] on 402.
   Future<Map<String, dynamic>> sttBatch({

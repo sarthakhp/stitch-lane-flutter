@@ -67,6 +67,9 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
   bool _isLoading = false;
+
+  /// The answer so far while the model is still writing it.
+  String _streamingText = '';
   bool _isInitializing = true;
 
   // Bumping this re-creates the input area in voice mode — lets the shell
@@ -171,6 +174,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
     setState(() {
       _messages.add(AiChatMessage(text: trimmed, isUser: true, wasVoiceInput: wasVoiceInput));
       _isLoading = true;
+      _streamingText = '';
     });
     _scrollToBottom();
 
@@ -190,6 +194,11 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       languageNames:
           LanguagePrompts.hasNative ? LanguagePrompts.names : null,
       audioWavPath: wasVoiceInput ? audioWavPath : null,
+      onPartialAnswer: (text) {
+        if (!mounted) return;
+        setState(() => _streamingText = text);
+        _scrollToBottom();
+      },
     );
 
     if (mounted) {
@@ -214,6 +223,7 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
           quickReplies: response.quickReplies,
         ));
         _isLoading = false;
+        _streamingText = '';
       });
       await _chatService.saveChat();
       _scrollToBottom();
@@ -522,7 +532,11 @@ class AiAssistantScreenState extends State<AiAssistantScreen> {
       itemCount: totalItems,
       itemBuilder: (context, index) {
         if (index == _messages.length) {
-          return const AiTypingIndicator();
+          // Until the first words arrive, the dots; then the answer itself.
+          return _streamingText.isEmpty
+              ? const AiTypingIndicator()
+              : AiMessageBubble(
+                  message: AiChatMessage(text: _streamingText, isUser: false));
         }
         final message = _messages[index];
         final bubble = AiMessageBubble(message: message, ttsService: _ttsService);

@@ -2,7 +2,9 @@ import 'package:langchain/langchain.dart';
 
 import '../../../backend/repositories/ai_usage_repository.dart';
 import 'ai_kill_switch.dart';
+import '../../../utils/app_logger.dart';
 import 'gemini_rest_serializer.dart';
+import 'gemini_stream.dart';
 import 'usage_event.dart';
 import 'usage_recorder.dart';
 import 'wallet_worker_client.dart';
@@ -73,6 +75,36 @@ class AiGateway {
   // Phase 2: chat through the Cloudflare wallet Worker
   // ---------------------------------------------------------------------------
 
+  /// Streams the reply, reporting the answer text as it grows. If the stream
+  /// cannot even start (an old Worker, a network hiccup), the ordinary call
+  /// answers instead, so streaming never makes a request fail that would have worked.
+  Future<WorkerChatResponse> _chatStreaming(
+    WorkerChatRequest request,
+    void Function(String answerSoFar) onPartialAnswer,
+  ) async {
+    final assembled = GeminiStreamAssembler();
+    var gotChunk = false;
+    var lastShown = '';
+    try {
+      await for (final chunk in WalletWorkerClient.instance.chatStream(request)) {
+        gotChunk = true;
+        assembled.add(chunk);
+        final shown = PartialJsonString.extract(assembled.text, 'response_text');
+        if (shown.isNotEmpty && shown != lastShown) {
+          lastShown = shown;
+          onPartialAnswer(shown);
+        }
+      }
+    } catch (e) {
+      if (gotChunk || e is WalletEmptyException || e is AiRateLimitedException) {
+        rethrow;
+      }
+      AppLogger.warning('AiGateway: streaming unavailable ($e); using the normal call');
+      return WalletWorkerClient.instance.chat(request);
+    }
+    return WorkerChatResponse(geminiResponse: assembled.response, newBalanceMinor: 0);
+  }
+
   /// Sends a chat turn through the wallet Worker, which holds the real Gemini
   /// API key, enforces the wallet balance, and returns the AI response + new
   /// balance. Throws [WalletEmptyException] on 402, [AiDisabledException] if
@@ -96,6 +128,7 @@ class AiGateway {
     String thinkingLevel = 'minimal',
     String callerTag = UsageCallerTags.chat,
     ChatAudioPart? userAudio,
+    void Function(String answerSoFar)? onPartialAnswer,
   }) async {
     checkEnabled();
 
@@ -121,7 +154,9 @@ class AiGateway {
 
     final sw = Stopwatch()..start();
     try {
-      final workerResponse = await WalletWorkerClient.instance.chat(request);
+      final workerResponse = onPartialAnswer == null
+          ? await WalletWorkerClient.instance.chat(request)
+          : await _chatStreaming(request, onPartialAnswer);
       sw.stop();
 
       final usage = GeminiRestSerializer.parseUsage(workerResponse.geminiResponse);

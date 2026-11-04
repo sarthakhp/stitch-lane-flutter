@@ -22,6 +22,7 @@ abstract class GenieModel {
     required String runId,
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
+    void Function(String answerSoFar)? onPartialAnswer,
   });
 }
 
@@ -48,6 +49,7 @@ class GatewayGenieModel implements GenieModel {
     required String runId,
     bool forceTextOnly = false,
     ChatAudioPart? userAudio,
+    void Function(String answerSoFar)? onPartialAnswer,
   }) async {
     final r = await AiGateway.instance
         .chatViaWorker(
@@ -60,6 +62,7 @@ class GatewayGenieModel implements GenieModel {
           thinkingLevel: thinkingLevel,
           callerTag: callerTag,
           userAudio: userAudio,
+          onPartialAnswer: onPartialAnswer,
         )
         .timeout(perCallTimeout);
     return GenieModelReply(

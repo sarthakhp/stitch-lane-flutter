@@ -31,6 +31,10 @@ class GenieRequest {
   /// only a rough hint; the audio is the truth.
   final ChatAudioPart? audio;
 
+  /// Called with the answer text as the model writes it, so the screen can
+  /// show it at once. Only plain answers produce text; tool calls do not.
+  final void Function(String answerSoFar)? onPartialAnswer;
+
   const GenieRequest({
     required this.userMessage,
     this.canWrite = true,
@@ -39,6 +43,7 @@ class GenieRequest {
     this.languageNames,
     this.historyText,
     this.audio,
+    this.onPartialAnswer,
   });
 }
 
@@ -163,6 +168,7 @@ class GenieAgent {
           runId: runId,
           forceText: forceText,
           clip: clip,
+          onPartialAnswer: request.onPartialAnswer,
         );
       } catch (e) {
         // A clip the model or network can't take must never block her
@@ -367,6 +373,7 @@ class GenieAgent {
     required String runId,
     required bool forceText,
     required ChatAudioPart? clip,
+    void Function(String answerSoFar)? onPartialAnswer,
   }) =>
       model.generate(
         messages: messages,
@@ -375,6 +382,7 @@ class GenieAgent {
         runId: runId,
         forceTextOnly: forceText,
         userAudio: clip,
+        onPartialAnswer: onPartialAnswer,
       );
 
   /// Adds [action] unless it duplicates a staged one; same-change order
